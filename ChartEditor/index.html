@@ -1,0 +1,1199 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DoubleMouse Chart Editor</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #121218;
+    --panel: #1b1b26;
+    --border: #2f2f42;
+    --text: #eef1f7;
+    --muted: #98a0b8;
+    --cyan: #00f0ff;
+    --yellow: #ffe800;
+    --magenta: #ff00cc;
+    --accent: #00f0ff;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", sans-serif;
+    overflow: hidden;
+  }
+
+  button, select {
+    font: inherit;
+    color: var(--text);
+    background: #252536;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    cursor: pointer;
+    accent-color: var(--accent);
+  }
+  button:hover, select:hover { border-color: #565678; }
+  button.active {
+    background: var(--yellow);
+    color: #161024;
+    border-color: var(--yellow);
+    font-weight: 700;
+  }
+  button.cyan-active {
+    background: var(--cyan);
+    color: #091820;
+    border-color: var(--cyan);
+    font-weight: 700;
+  }
+  button.primary {
+    background: #2b7cff;
+    border-color: #4690ff;
+    font-weight: 700;
+  }
+  button.danger {
+    background: #4e222b;
+    border-color: #7d3341;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 48px 1fr 56px;
+    height: 100vh;
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0 10px;
+    user-select: none;
+    overflow-x: auto;
+  }
+  .sep {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    margin: 0 2px;
+    flex-shrink: 0;
+  }
+  .group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .lbl {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .readout {
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 700;
+    min-width: 128px;
+    text-align: center;
+    background: #14141e;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+  }
+  .status {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: 124px 1fr;
+    gap: 6px;
+    min-height: 0;
+  }
+
+  .palette {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    user-select: none;
+  }
+  .pal-title {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 2px;
+  }
+  .hand-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+  .tool-btn {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 8px;
+    text-align: left;
+    font-size: 12px;
+  }
+  .tool-icon {
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .stage-wrap {
+    background: #0a0a0e;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    min-width: 0;
+    min-height: 0;
+  }
+  #stage {
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    display: block;
+    cursor: crosshair;
+  }
+
+  .timeline-bar {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    user-select: none;
+  }
+  #timeline {
+    width: 100%;
+    height: 40px;
+    display: block;
+    border-radius: 5px;
+    background: #101018;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .hidden-file { display: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="group" id="slotButtons">
+      <button data-slot="A" class="active">創作A</button>
+      <button data-slot="B">創作B</button>
+      <button data-slot="C">創作C</button>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="group">
+      <button id="playBtn" title="再生 / 停止 (Space)">▶</button>
+      <div class="readout" id="beatReadout">0:0.00 / 0.32s</div>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="group">
+      <span class="lbl">単位拍</span>
+      <select id="unitSelect">
+        <option value="1">1拍</option>
+        <option value="2">1/2拍</option>
+        <option value="3">1/3拍</option>
+        <option value="4" selected>1/4拍</option>
+        <option value="6">1/6拍</option>
+        <option value="8">1/8拍</option>
+        <option value="16">1/16拍</option>
+      </select>
+    </div>
+
+    <div class="group">
+      <span class="lbl">ホイール</span>
+      <select id="wheelSelect">
+        <option value="1">1拍</option>
+        <option value="2">1/2拍</option>
+        <option value="3">1/3拍</option>
+        <option value="4" selected>1/4拍</option>
+        <option value="6">1/6拍</option>
+        <option value="8">1/8拍</option>
+        <option value="16">1/16拍</option>
+      </select>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="group">
+      <button id="saveBtn" class="primary">保存</button>
+      <button id="undoBtn">戻す</button>
+      <button id="clearBtn" class="danger">全消去</button>
+      <button id="importBtn">読込</button>
+      <button id="exportBtn">書出</button>
+      <input type="file" id="fileInput" accept=".json" class="hidden-file" />
+    </div>
+
+    <div class="status" id="statusText">Ready</div>
+  </div>
+
+  <div class="workspace">
+    <div class="palette">
+      <div class="pal-title">色 (Q / W)</div>
+      <div class="hand-row">
+        <button id="hand0Btn" class="cyan-active">水色</button>
+        <button id="hand1Btn">黄色</button>
+      </div>
+
+      <div class="pal-title">ノーツ (1〜6)</div>
+      <button class="tool-btn active" data-type="0"><span class="tool-icon">○</span>Tap</button>
+      <button class="tool-btn" data-type="1"><span class="tool-icon">☆</span>Crit</button>
+      <button class="tool-btn" data-type="2"><span class="tool-icon">◉</span>L始</button>
+      <button class="tool-btn" data-type="3"><span class="tool-icon">◇</span>L中</button>
+      <button class="tool-btn" data-type="4"><span class="tool-icon">◎</span>L終</button>
+      <button class="tool-btn" data-type="5"><span class="tool-icon">★</span>L終☆</button>
+    </div>
+
+    <div class="stage-wrap">
+      <canvas id="stage" width="1280" height="720"></canvas>
+    </div>
+  </div>
+
+  <div class="timeline-bar">
+    <canvas id="timeline" width="1200" height="40"></canvas>
+  </div>
+</div>
+
+<audio id="audio" preload="auto"></audio>
+
+<script>
+(() => {
+  const BPM = 152.0;
+  const BEAT_SEC = 60.0 / BPM;
+  const BEAT_OFFSET = 0.3197;
+  const SONG_DURATION = 92.855;
+  const MAX_BEAT = Math.floor((SONG_DURATION - BEAT_OFFSET) / BEAT_SEC);
+  const GRID_COLS = 10;
+  const GRID_ROWS = 7;
+
+  const COLORS = ["#00F0FF", "#FFE800"];
+  const MUTED_COLORS = ["rgba(0,240,255,0.45)", "rgba(255,232,0,0.45)"];
+
+  // Unity 1920x1080 coordinates: x in [-648..+648], y in [+270..-270]
+  function gridToUnity(gx, gy) {
+    return {
+      x: Math.round((gx - 4.5) * 144 * 10) / 10,
+      y: Math.round((3 - gy) * 90 * 10) / 10
+    };
+  }
+
+  function gridToCanvas(gx, gy, w, h) {
+    const padX = w * 0.11;
+    const padY = h * 0.14;
+    const usableW = w - padX * 2;
+    const usableH = h - padY * 2;
+    return {
+      x: padX + (gx / (GRID_COLS - 1)) * usableW,
+      y: padY + (gy / (GRID_ROWS - 1)) * usableH
+    };
+  }
+
+  function canvasToGrid(cx, cy, w, h) {
+    const padX = w * 0.11;
+    const padY = h * 0.14;
+    const usableW = w - padX * 2;
+    const usableH = h - padY * 2;
+    const gx = Math.round(((cx - padX) / usableW) * (GRID_COLS - 1));
+    const gy = Math.round(((cy - padY) / usableH) * (GRID_ROWS - 1));
+    return {
+      gx: Math.max(0, Math.min(GRID_COLS - 1, gx)),
+      gy: Math.max(0, Math.min(GRID_ROWS - 1, gy))
+    };
+  }
+
+  function beatToSec(beat) {
+    return Math.round((BEAT_OFFSET + beat * BEAT_SEC) * 10000) / 10000;
+  }
+
+  function secToBeat(sec) {
+    return Math.max(0, (sec - BEAT_OFFSET) / BEAT_SEC);
+  }
+
+  function quantizeBeat(beat, div) {
+    const q = Math.round(beat * div) / div;
+    return Math.max(0, Math.min(MAX_BEAT, Math.round(q * 10000) / 10000));
+  }
+
+  // State
+  let currentSlot = "A";
+  let currentBeat = 4.0;
+  let unitDiv = 4;
+  let wheelDiv = 4;
+  let selectedHand = 0;
+  let selectedType = 0;
+  let notes = [];
+  let undoStack = [];
+  let nextOrder = 1;
+  let nextLongId = 1;
+  let activeLongByHand = [0, 0];
+
+  let draggingNote = null;
+  let dragSnapshotTaken = false;
+  let isScrubbingTimeline = false;
+  let wheelAccum = 0;
+  let wheelResetTimer = null;
+
+  const stage = document.getElementById("stage");
+  const ctx = stage.getContext("2d");
+  const timeline = document.getElementById("timeline");
+  const tctx = timeline.getContext("2d");
+  const audio = document.getElementById("audio");
+
+  const playBtn = document.getElementById("playBtn");
+  const beatReadout = document.getElementById("beatReadout");
+  const statusText = document.getElementById("statusText");
+  const unitSelect = document.getElementById("unitSelect");
+  const wheelSelect = document.getElementById("wheelSelect");
+  const hand0Btn = document.getElementById("hand0Btn");
+  const hand1Btn = document.getElementById("hand1Btn");
+  const fileInput = document.getElementById("fileInput");
+
+  audio.src = "/audio/RhythmSong.ogg";
+  audio.addEventListener("error", () => {
+    setStatus("音声未接続 (server.py 起動で再生可)");
+  });
+
+  function setStatus(msg) {
+    statusText.textContent = msg;
+  }
+
+  function pushUndo() {
+    undoStack.push(JSON.stringify(notes));
+    if (undoStack.length > 60) undoStack.shift();
+  }
+
+  function undo() {
+    if (undoStack.length === 0) return;
+    notes = JSON.parse(undoStack.pop());
+    recalcCounters();
+    renderAll();
+    setStatus("戻しました");
+  }
+
+  function recalcCounters() {
+    nextOrder = 1;
+    nextLongId = 1;
+    for (const n of notes) {
+      if ((n.order || 0) >= nextOrder) nextOrder = (n.order || 0) + 1;
+      if ((n.longId || 0) >= nextLongId) nextLongId = (n.longId || 0) + 1;
+    }
+  }
+
+  function notesAtBeat(beat) {
+    return notes
+      .filter(n => Math.abs(n.beat - beat) < 1e-3)
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+  }
+
+  function findTopmostNoteAt(beat, gx, gy) {
+    const list = notesAtBeat(beat).filter(n => n.gx === gx && n.gy === gy);
+    return list.length > 0 ? list[list.length - 1] : null;
+  }
+
+  function placeNoteAt(gx, gy) {
+    pushUndo();
+    currentBeat = quantizeBeat(currentBeat, unitDiv);
+    const u = gridToUnity(gx, gy);
+    let longId = 0;
+
+    if (selectedType === 2) {
+      // LongStart: allocate new longId for this hand
+      longId = nextLongId++;
+      activeLongByHand[selectedHand] = longId;
+    } else if (selectedType === 3) {
+      // LongMid: attach to active or nearest unended LongStart of this hand
+      longId = findTargetLongId(selectedHand, currentBeat);
+      if (longId === 0) {
+        longId = nextLongId++;
+        activeLongByHand[selectedHand] = longId;
+      }
+    } else if (selectedType === 4 || selectedType === 5) {
+      // LongEnd / LongEndCritical: pair with latest unclosed LongStart of same hand
+      const startNode = findOpenLongStart(selectedHand, currentBeat);
+      if (startNode) {
+        longId = startNode.longId;
+        // Auto-insert LongMid nodes at unitDiv steps between start.beat and currentBeat
+        const step = 1 / unitDiv;
+        let midIndex = 0;
+        for (let b = startNode.beat + step; b < currentBeat - 1e-4; b += step) {
+          const qb = quantizeBeat(b, unitDiv);
+          const alreadyHasMid = notes.some(
+            n => n.longId === longId && n.type === 3 && Math.abs(n.beat - qb) < 1e-3
+          );
+          if (!alreadyHasMid) {
+            const mgx = Math.floor(midIndex / GRID_ROWS) % GRID_COLS;
+            const mgy = midIndex % GRID_ROWS;
+            const mu = gridToUnity(mgx, mgy);
+            notes.push({
+              type: 3,
+              hand: selectedHand,
+              beat: qb,
+              time: beatToSec(qb),
+              endTime: beatToSec(qb),
+              gx: mgx,
+              gy: mgy,
+              x: mu.x,
+              y: mu.y,
+              midX: mu.x,
+              midY: mu.y,
+              endX: mu.x,
+              endY: mu.y,
+              longId,
+              order: nextOrder++
+            });
+            midIndex++;
+          }
+        }
+      } else {
+        longId = activeLongByHand[selectedHand] || nextLongId++;
+      }
+      activeLongByHand[selectedHand] = 0;
+    }
+
+    const note = {
+      type: selectedType,
+      hand: selectedHand,
+      beat: currentBeat,
+      time: beatToSec(currentBeat),
+      endTime: beatToSec(currentBeat),
+      gx,
+      gy,
+      x: u.x,
+      y: u.y,
+      midX: u.x,
+      midY: u.y,
+      endX: u.x,
+      endY: u.y,
+      longId,
+      order: nextOrder++
+    };
+    notes.push(note);
+    sortNotes();
+    renderAll();
+    setStatus(`配置 (${gx + 1}, ${gy + 1}) | 計 ${notes.length} ノーツ`);
+    return note;
+  }
+
+  function findOpenLongStart(hand, beforeBeat) {
+    const starts = notes
+      .filter(n => n.hand === hand && n.type === 2 && n.longId > 0 && n.beat < beforeBeat - 1e-4)
+      .sort((a, b) => b.beat - a.beat);
+
+    for (const s of starts) {
+      const hasEnd = notes.some(n => n.longId === s.longId && (n.type === 4 || n.type === 5));
+      if (!hasEnd) return s;
+    }
+    return null;
+  }
+
+  function findTargetLongId(hand, beat) {
+    if (activeLongByHand[hand] > 0) return activeLongByHand[hand];
+    const open = findOpenLongStart(hand, beat + 100);
+    if (open) return open.longId;
+    const recent = notes
+      .filter(n => n.hand === hand && n.longId > 0)
+      .sort((a, b) => Math.abs(a.beat - beat) - Math.abs(b.beat - beat));
+    return recent.length > 0 ? recent[0].longId : 0;
+  }
+
+  function deleteNote(note) {
+    if (!note) return;
+    pushUndo();
+    notes = notes.filter(n => n !== note);
+    renderAll();
+    setStatus(`削除 | 計 ${notes.length} ノーツ`);
+  }
+
+  function sortNotes() {
+    notes.sort((a, b) => a.time - b.time || a.hand - b.hand || (a.order || 0) - (b.order || 0));
+  }
+
+  function buildExportPayload() {
+    sortNotes();
+    // Cleanly format notes for Unity JsonUtility
+    const outNotes = notes.map(n => ({
+      type: n.type,
+      hand: n.hand,
+      longId: n.longId || 0,
+      beat: Math.round(n.beat * 10000) / 10000,
+      time: beatToSec(n.beat),
+      endTime: beatToSec(n.beat),
+      gx: n.gx,
+      gy: n.gy,
+      x: n.x,
+      y: n.y,
+      midX: n.x,
+      midY: n.y,
+      endX: n.x,
+      endY: n.y
+    }));
+
+    return {
+      difficulty: `CUSTOM_${currentSlot}`,
+      approachTime: 0.96,
+      bpm: BPM,
+      beatOffset: BEAT_OFFSET,
+      notes: outNotes
+    };
+  }
+
+  function loadChartPayload(data) {
+    notes = (data.notes || []).map((n, idx) => {
+      const b = typeof n.beat === "number" ? n.beat : secToBeat(n.time || BEAT_OFFSET);
+      const gx = typeof n.gx === "number" ? n.gx : Math.max(0, Math.min(9, Math.round((n.x || 0) / 144 + 4.5)));
+      const gy = typeof n.gy === "number" ? n.gy : Math.max(0, Math.min(6, Math.round(3 - (n.y || 0) / 90)));
+      const u = gridToUnity(gx, gy);
+      return {
+        type: n.type || 0,
+        hand: n.hand || 0,
+        longId: n.longId || 0,
+        beat: b,
+        time: beatToSec(b),
+        endTime: beatToSec(b),
+        gx,
+        gy,
+        x: u.x,
+        y: u.y,
+        midX: u.x,
+        midY: u.y,
+        endX: u.x,
+        endY: u.y,
+        order: idx + 1
+      };
+    });
+    undoStack = [];
+    activeLongByHand = [0, 0];
+    recalcCounters();
+    renderAll();
+  }
+
+  async function fetchSlot(slot) {
+    currentSlot = slot;
+    document.querySelectorAll("#slotButtons button").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.slot === slot);
+    });
+
+    try {
+      const res = await fetch(`/api/chart/${slot}`);
+      if (!res.ok) throw new Error(res.statusText);
+      const data = await res.json();
+      loadChartPayload(data);
+      setStatus(`創作${slot} 読込 (${notes.length}ノーツ)`);
+    } catch {
+      const local = localStorage.getItem(`dm_chart_${slot}`);
+      if (local) {
+        loadChartPayload(JSON.parse(local));
+        setStatus(`創作${slot} (ローカル読込)`);
+      } else {
+        loadChartPayload({ notes: [] });
+        setStatus(`創作${slot} (新規)`);
+      }
+    }
+  }
+
+  async function saveSlot() {
+    const payload = buildExportPayload();
+    localStorage.setItem(`dm_chart_${currentSlot}`, JSON.stringify(payload));
+    try {
+      const res = await fetch(`/api/chart/${currentSlot}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(res.statusText);
+      setStatus(`創作${currentSlot} をUnityへ保存しました (${notes.length}ノーツ)`);
+    } catch {
+      setStatus(`ローカル保存完了 (Unity反映には書出/server.py利用)`);
+    }
+  }
+
+  // Rendering
+  function renderAll() {
+    renderStage();
+    renderTimeline();
+    updateReadout();
+  }
+
+  function updateReadout() {
+    const bar = Math.floor(currentBeat / 4) + 1;
+    const beatInBar = (currentBeat % 4).toFixed(2);
+    const sec = beatToSec(currentBeat).toFixed(2);
+    beatReadout.textContent = `${bar}:${beatInBar} / ${sec}s`;
+  }
+
+  function renderStage() {
+    const w = stage.width;
+    const h = stage.height;
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, w, h);
+
+    // Neon magenta border & corner triangles
+    ctx.strokeStyle = "#FF00CC";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+
+    ctx.fillStyle = "#FF00CC";
+    ctx.beginPath();
+    ctx.moveTo(18, h - 18); ctx.lineTo(74, h - 18); ctx.lineTo(18, h - 74);
+    ctx.closePath(); ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(w - 18, 18); ctx.lineTo(w - 74, 18); ctx.lineTo(w - 18, 74);
+    ctx.closePath(); ctx.fill();
+
+    // 10x7 grid
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx < GRID_COLS; gx++) {
+      const p0 = gridToCanvas(gx, 0, w, h);
+      const p1 = gridToCanvas(gx, GRID_ROWS - 1, w, h);
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+    }
+    for (let gy = 0; gy < GRID_ROWS; gy++) {
+      const p0 = gridToCanvas(0, gy, w, h);
+      const p1 = gridToCanvas(GRID_COLS - 1, gy, w, h);
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+    }
+
+    const onionWindow = 2 / unitDiv + 1e-4;
+
+    // Group Long Notes
+    const longGroups = new Map();
+    for (const n of notes) {
+      if (n.longId > 0) {
+        if (!longGroups.has(n.longId)) longGroups.set(n.longId, []);
+        longGroups.get(n.longId).push(n);
+      }
+    }
+
+    // Draw Long Note tubes whose span is active or within onion window
+    const activeLongInterpolated = [];
+    for (const [, group] of longGroups.entries()) {
+      group.sort((a, b) => a.beat - b.beat);
+      const minB = group[0].beat;
+      const maxB = group[group.length - 1].beat;
+      const inView =
+        (currentBeat >= minB - 1e-4 && currentBeat <= maxB + onionWindow);
+      if (!inView) continue;
+
+      const isCurrentSpan = (currentBeat >= minB - 1e-4 && currentBeat <= maxB + 1e-4);
+      const alpha = isCurrentSpan ? 0.92 : 0.25;
+      drawLongTube(group, alpha, w, h);
+
+      if (group.length >= 2 && currentBeat >= minB - 1e-4 && currentBeat <= maxB + 1e-4) {
+        const pt = sampleLongGroup(group, currentBeat);
+        activeLongInterpolated.push({ hand: group[0].hand, gx: pt.gx, gy: pt.gy, cx: pt.cx, cy: pt.cy });
+      }
+    }
+
+    // Draw white simultaneous guide lines at currentBeat
+    const curNotes = notesAtBeat(currentBeat);
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 4;
+    for (let i = 0; i < curNotes.length; i++) {
+      for (let j = i + 1; j < curNotes.length; j++) {
+        if (curNotes[i].hand !== curNotes[j].hand) {
+          const pA = gridToCanvas(curNotes[i].gx, curNotes[i].gy, w, h);
+          const pB = gridToCanvas(curNotes[j].gx, curNotes[j].gy, w, h);
+          ctx.beginPath(); ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y); ctx.stroke();
+        }
+      }
+      // Also connect Tap/Crit with active opposite-hand Long Note
+      if (curNotes[i].type === 0 || curNotes[i].type === 1) {
+        for (const al of activeLongInterpolated) {
+          if (al.hand !== curNotes[i].hand) {
+            const pA = gridToCanvas(curNotes[i].gx, curNotes[i].gy, w, h);
+            ctx.beginPath(); ctx.moveTo(pA.x, pA.y); ctx.lineTo(al.cx, al.cy); ctx.stroke();
+          }
+        }
+      }
+    }
+    ctx.restore();
+
+    // Draw onion-skin notes (previous 2 unit beats)
+    const onionNotes = notes
+      .filter(n => {
+        const diff = currentBeat - n.beat;
+        return diff > 1e-3 && diff <= onionWindow;
+      })
+      .sort((a, b) => a.beat - b.beat || (a.order || 0) - (b.order || 0));
+
+    for (const n of onionNotes) {
+      const diff = currentBeat - n.beat;
+      const unitsBack = diff * unitDiv;
+      const alpha = unitsBack <= 1.05 ? 0.36 : 0.19;
+      const p = gridToCanvas(n.gx, n.gy, w, h);
+      drawNoteShape(n, p.x, p.y, alpha);
+    }
+
+    // Draw current beat notes (100% opacity, in placement order)
+    for (const n of curNotes) {
+      const p = gridToCanvas(n.gx, n.gy, w, h);
+      drawNoteShape(n, p.x, p.y, 1.0);
+    }
+  }
+
+  function sampleLongGroup(group, beat) {
+    const w = stage.width;
+    const h = stage.height;
+    if (beat <= group[0].beat) {
+      const p = gridToCanvas(group[0].gx, group[0].gy, w, h);
+      return { gx: group[0].gx, gy: group[0].gy, cx: p.x, cy: p.y };
+    }
+    for (let i = 0; i < group.length - 1; i++) {
+      const a = group[i];
+      const b = group[i + 1];
+      if (beat <= b.beat + 1e-4) {
+        const t = Math.max(0, Math.min(1, (beat - a.beat) / Math.max(1e-4, b.beat - a.beat)));
+        const pA = gridToCanvas(a.gx, a.gy, w, h);
+        const pB = gridToCanvas(b.gx, b.gy, w, h);
+        return {
+          gx: a.gx + (b.gx - a.gx) * t,
+          gy: a.gy + (b.gy - a.gy) * t,
+          cx: pA.x + (pB.x - pA.x) * t,
+          cy: pA.y + (pB.y - pA.y) * t
+        };
+      }
+    }
+    const last = group[group.length - 1];
+    const p = gridToCanvas(last.gx, last.gy, w, h);
+    return { gx: last.gx, gy: last.gy, cx: p.x, cy: p.y };
+  }
+
+  function drawLongTube(group, alpha, w, h) {
+    if (group.length < 2) return;
+    const hand = group[0].hand;
+    const col = COLORS[hand];
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // Outer colored border
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 46;
+    ctx.beginPath();
+    for (let i = 0; i < group.length; i++) {
+      const p = gridToCanvas(group[i].gx, group[i].gy, w, h);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+
+    // Inner black core
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 30;
+    ctx.stroke();
+
+    // Directional chevrons along each segment
+    ctx.fillStyle = MUTED_COLORS[hand];
+    for (let i = 0; i < group.length - 1; i++) {
+      const pA = gridToCanvas(group[i].gx, group[i].gy, w, h);
+      const pB = gridToCanvas(group[i + 1].gx, group[i + 1].gy, w, h);
+      const dx = pB.x - pA.x;
+      const dy = pB.y - pA.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 24) continue;
+      const ang = Math.atan2(dy, dx);
+      const count = Math.max(1, Math.floor(len / 34));
+      for (let c = 1; c <= count; c++) {
+        const t = c / (count + 1);
+        const cx = pA.x + dx * t;
+        const cy = pA.y + dy * t;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(9, 0);
+        ctx.lineTo(-6, 7);
+        ctx.lineTo(-6, -7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawNoteShape(n, x, y, alpha) {
+    const col = COLORS[n.hand];
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+
+    if (n.type === 0) {
+      // Tap ○
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(x, y, 25, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (n.type === 1) {
+      // Critical ☆
+      drawStar(x, y, 30, 14, 7, false);
+    } else if (n.type === 2) {
+      // LongStart ◉
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(x, y, 25, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, 9, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (n.type === 3) {
+      // LongMid ◇
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 19);
+      ctx.lineTo(x + 19, y);
+      ctx.lineTo(x, y + 19);
+      ctx.lineTo(x - 19, y);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (n.type === 4) {
+      // LongEnd ◎
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(x, y, 25, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(x, y, 13, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (n.type === 5) {
+      // LongEndCritical ★
+      drawStar(x, y, 30, 14, 7, true);
+    }
+
+    ctx.restore();
+  }
+
+  function drawStar(cx, cy, outerR, innerR, lineWidth, filled) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + i * (Math.PI / 5);
+      const r = i % 2 === 0 ? outerR : innerR;
+      const px = cx + Math.cos(ang) * r;
+      const py = cy + Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    if (filled) {
+      ctx.fill();
+    } else {
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  }
+
+  function renderTimeline() {
+    const rect = timeline.getBoundingClientRect();
+    if (rect.width > 0 && timeline.width !== Math.round(rect.width)) {
+      timeline.width = Math.round(rect.width);
+    }
+    const w = timeline.width;
+    const h = timeline.height;
+
+    tctx.fillStyle = "#101018";
+    tctx.fillRect(0, 0, w, h);
+
+    // Measure ticks
+    tctx.strokeStyle = "rgba(255,255,255,0.12)";
+    tctx.lineWidth = 1;
+    for (let b = 0; b <= MAX_BEAT; b += 4) {
+      const x = (b / MAX_BEAT) * w;
+      tctx.beginPath(); tctx.moveTo(x, 0); tctx.lineTo(x, h); tctx.stroke();
+    }
+
+    // Note markers
+    for (const n of notes) {
+      const x = (n.beat / MAX_BEAT) * w;
+      const y = n.hand === 0 ? h * 0.30 : h * 0.70;
+      tctx.fillStyle = COLORS[n.hand];
+      tctx.beginPath();
+      tctx.arc(x, y, n.type === 1 || n.type === 5 ? 4.2 : 3.0, 0, Math.PI * 2);
+      tctx.fill();
+    }
+
+    // Playhead
+    const px = (currentBeat / MAX_BEAT) * w;
+    tctx.strokeStyle = "#FF00CC";
+    tctx.lineWidth = 2;
+    tctx.beginPath(); tctx.moveTo(px, 0); tctx.lineTo(px, h); tctx.stroke();
+  }
+
+  // Canvas interactions
+  function getStageCoords(e) {
+    const rect = stage.getBoundingClientRect();
+    return {
+      cx: ((e.clientX - rect.left) / rect.width) * stage.width,
+      cy: ((e.clientY - rect.top) / rect.height) * stage.height
+    };
+  }
+
+  stage.addEventListener("contextmenu", e => e.preventDefault());
+
+  stage.addEventListener("mousedown", e => {
+    const { cx, cy } = getStageCoords(e);
+    const { gx, gy } = canvasToGrid(cx, cy, stage.width, stage.height);
+
+    if (e.button === 2) {
+      const target = findTopmostNoteAt(currentBeat, gx, gy);
+      if (target) deleteNote(target);
+      return;
+    }
+
+    if (e.button !== 0) return;
+
+    const existing = findTopmostNoteAt(currentBeat, gx, gy);
+    if (existing) {
+      // Grab the last-placed note when overlapping
+      draggingNote = existing;
+      dragSnapshotTaken = false;
+    } else {
+      const created = placeNoteAt(gx, gy);
+      draggingNote = created;
+      dragSnapshotTaken = true; // placeNoteAt already pushed undo
+    }
+  });
+
+  window.addEventListener("mousemove", e => {
+    if (draggingNote) {
+      const { cx, cy } = getStageCoords(e);
+      const { gx, gy } = canvasToGrid(cx, cy, stage.width, stage.height);
+      if (draggingNote.gx !== gx || draggingNote.gy !== gy) {
+        if (!dragSnapshotTaken) {
+          pushUndo();
+          dragSnapshotTaken = true;
+        }
+        const u = gridToUnity(gx, gy);
+        draggingNote.gx = gx;
+        draggingNote.gy = gy;
+        draggingNote.x = u.x;
+        draggingNote.y = u.y;
+        draggingNote.midX = u.x;
+        draggingNote.midY = u.y;
+        draggingNote.endX = u.x;
+        draggingNote.endY = u.y;
+        renderAll();
+      }
+    } else if (isScrubbingTimeline) {
+      scrubTimeline(e);
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    draggingNote = null;
+    dragSnapshotTaken = false;
+    isScrubbingTimeline = false;
+  });
+
+  function stepBeatByWheel(deltaY) {
+    if (!audio.paused) {
+      audio.pause();
+      playBtn.textContent = "▶";
+    }
+    const dir = deltaY > 0 ? 1 : -1;
+    currentBeat = quantizeBeat(currentBeat + dir / wheelDiv, wheelDiv);
+    audio.currentTime = beatToSec(currentBeat);
+    renderAll();
+  }
+
+  function handleWheelStep(e) {
+    e.preventDefault();
+    wheelAccum += e.deltaY;
+    clearTimeout(wheelResetTimer);
+    wheelResetTimer = setTimeout(() => { wheelAccum = 0; }, 150);
+    if (Math.abs(wheelAccum) >= 45) {
+      const dir = wheelAccum > 0 ? 1 : -1;
+      wheelAccum = 0;
+      stepBeatByWheel(dir);
+    }
+  }
+
+  stage.addEventListener("wheel", handleWheelStep, { passive: false });
+
+  timeline.addEventListener("wheel", handleWheelStep, { passive: false });
+
+  function scrubTimeline(e) {
+    const rect = timeline.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    currentBeat = quantizeBeat(frac * MAX_BEAT, unitDiv);
+    audio.currentTime = beatToSec(currentBeat);
+    renderAll();
+  }
+
+  timeline.addEventListener("mousedown", e => {
+    isScrubbingTimeline = true;
+    scrubTimeline(e);
+  });
+
+  // Playback loop
+  function togglePlay() {
+    if (audio.paused) {
+      audio.currentTime = beatToSec(currentBeat);
+      audio.play().then(() => {
+        playBtn.textContent = "⏸";
+        requestAnimationFrame(playbackTick);
+      }).catch(() => {
+        setStatus("音声ファイルを再生できません");
+      });
+    } else {
+      audio.pause();
+      playBtn.textContent = "▶";
+      currentBeat = quantizeBeat(secToBeat(audio.currentTime), unitDiv);
+      renderAll();
+    }
+  }
+
+  function playbackTick() {
+    if (audio.paused) return;
+    const rawBeat = secToBeat(audio.currentTime);
+    const snappedBeat = Math.max(0, Math.min(MAX_BEAT, Math.round((Math.floor(rawBeat * unitDiv) / unitDiv) * 10000) / 10000));
+    if (snappedBeat !== currentBeat) {
+      currentBeat = snappedBeat;
+      renderAll();
+    }
+    requestAnimationFrame(playbackTick);
+  }
+
+  playBtn.addEventListener("click", togglePlay);
+
+  // Toolbar & palette bindings
+  document.querySelectorAll("#slotButtons button").forEach(btn => {
+    btn.addEventListener("click", () => fetchSlot(btn.dataset.slot));
+  });
+
+  unitSelect.addEventListener("change", () => {
+    unitDiv = parseInt(unitSelect.value, 10);
+    currentBeat = quantizeBeat(currentBeat, unitDiv);
+    audio.currentTime = beatToSec(currentBeat);
+    renderAll();
+  });
+  wheelSelect.addEventListener("change", () => {
+    wheelDiv = parseInt(wheelSelect.value, 10);
+  });
+
+  function selectHand(h) {
+    selectedHand = h;
+    hand0Btn.className = h === 0 ? "cyan-active" : "";
+    hand1Btn.className = h === 1 ? "active" : "";
+  }
+  hand0Btn.addEventListener("click", () => selectHand(0));
+  hand1Btn.addEventListener("click", () => selectHand(1));
+
+  function selectType(t) {
+    selectedType = t;
+    document.querySelectorAll(".tool-btn").forEach(btn => {
+      btn.classList.toggle("active", parseInt(btn.dataset.type, 10) === t);
+    });
+  }
+  document.querySelectorAll(".tool-btn").forEach(btn => {
+    btn.addEventListener("click", () => selectType(parseInt(btn.dataset.type, 10)));
+  });
+
+  document.getElementById("saveBtn").addEventListener("click", saveSlot);
+  document.getElementById("undoBtn").addEventListener("click", undo);
+  document.getElementById("clearBtn").addEventListener("click", () => {
+    if (!confirm(`創作${currentSlot} を全消去しますか？`)) return;
+    pushUndo();
+    notes = [];
+    activeLongByHand = [0, 0];
+    recalcCounters();
+    renderAll();
+  });
+
+  document.getElementById("exportBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(buildExportPayload(), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `CustomChart_${currentSlot}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  document.getElementById("importBtn").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    file.text().then(text => {
+      pushUndo();
+      loadChartPayload(JSON.parse(text));
+      setStatus(`${file.name} を読込 (${notes.length}ノーツ)`);
+    });
+    fileInput.value = "";
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener("keydown", e => {
+    if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      saveSlot();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if (e.code === "Space") {
+      e.preventDefault();
+      togglePlay();
+      return;
+    }
+    if (e.key === "q" || e.key === "Q") selectHand(0);
+    if (e.key === "w" || e.key === "W") selectHand(1);
+    if (["1", "2", "3", "4", "5", "6"].includes(e.key)) {
+      selectType(parseInt(e.key, 10) - 1);
+    }
+    if (e.key === "ArrowRight") stepBeatByWheel(1);
+    if (e.key === "ArrowLeft") stepBeatByWheel(-1);
+  });
+
+  window.addEventListener("resize", renderTimeline);
+
+  fetchSlot("A");
+})();
+</script>
+</body>
+</html>

@@ -550,19 +550,19 @@ namespace DoubleMouse
                 "RhythmMenuHeader",
                 _rhythmMenuPanel.transform,
                 "音ゲー",
-                new Vector2(0f, 355f),
-                new Vector2(600f, 80f),
-                52,
+                new Vector2(0f, 385f),
+                new Vector2(600f, 70f),
+                50,
                 Color.white,
                 FontStyle.Bold,
                 TextAnchor.MiddleCenter
             );
 
-            // Difficulty selector row (5 tiers: EASY / NORMAL / HARD / EXPERT / MASTER)
-            string[] diffNames = { "EASY", "NORMAL", "HARD", "EXPERT", "MASTER" };
-            _difficultyButtons = new Button[5];
-            _difficultyButtonImages = new Image[5];
-            _difficultyButtonTexts = new Text[5];
+            // Difficulty selector rows: 5 preset + 3 custom slots
+            string[] diffNames = { "EASY", "NORMAL", "HARD", "EXPERT", "MASTER", "創作譜面 A", "創作譜面 B", "創作譜面 C" };
+            _difficultyButtons = new Button[8];
+            _difficultyButtonImages = new Image[8];
+            _difficultyButtonTexts = new Text[8];
 
             for (int i = 0; i < 5; i++)
             {
@@ -571,11 +571,34 @@ namespace DoubleMouse
                     $"DiffBtn_{diffNames[i]}",
                     _rhythmMenuPanel.transform,
                     diffNames[i],
-                    new Vector2((i - 2) * 204f, 250f),
-                    new Vector2(186f, 68f),
+                    new Vector2((i - 2) * 204f, 295f),
+                    new Vector2(186f, 64f),
                     SecondaryBtnColor,
                     Color.white,
                     24
+                );
+                btn.onClick.AddListener(() =>
+                {
+                    _selectedDifficulty = diff;
+                    RefreshDifficultyButtons();
+                });
+                _difficultyButtons[i] = btn;
+                _difficultyButtonImages[i] = btn.GetComponent<Image>();
+                _difficultyButtonTexts[i] = btn.GetComponentInChildren<Text>();
+            }
+
+            for (int i = 5; i < 8; i++)
+            {
+                var diff = (RhythmDifficulty)i;
+                var btn = CreateStyledButton(
+                    $"DiffBtn_Custom{i - 4}",
+                    _rhythmMenuPanel.transform,
+                    diffNames[i],
+                    new Vector2((i - 6) * 255f, 218f),
+                    new Vector2(230f, 56f),
+                    SecondaryBtnColor,
+                    Color.white,
+                    22
                 );
                 btn.onClick.AddListener(() =>
                 {
@@ -592,7 +615,7 @@ namespace DoubleMouse
                 "RhythmSpeedLabel",
                 _rhythmMenuPanel.transform,
                 "",
-                new Vector2(-215f, 160f),
+                new Vector2(-215f, 138f),
                 new Vector2(420f, 44f),
                 24,
                 new Color32(0, 240, 255, 255),
@@ -602,7 +625,7 @@ namespace DoubleMouse
 
             _rhythmSpeedSlider = CreateSlider(
                 _rhythmMenuPanel.transform,
-                new Vector2(185f, 160f),
+                new Vector2(185f, 138f),
                 new Vector2(340f, 32f),
                 0.5f,
                 2.5f,
@@ -623,8 +646,8 @@ namespace DoubleMouse
                 _rhythmMenuPanel.transform,
                 "水色ノーツ = 左マウス（青）  ／  黄色ノーツ = 右マウス（橙）\n" +
                 "Tap(○) & Long(▶▶▶): 右マウスは左クリ（左マウスは右クリ）   |   Critical(☆): 反対のクリック",
-                new Vector2(0f, 75f),
-                new Vector2(1400f, 80f),
+                new Vector2(0f, 55f),
+                new Vector2(1400f, 74f),
                 22,
                 new Color32(215, 235, 255, 235),
                 FontStyle.Normal,
@@ -635,11 +658,11 @@ namespace DoubleMouse
                 "RhythmStartBtn",
                 _rhythmMenuPanel.transform,
                 "スタート",
-                new Vector2(0f, -45f),
-                new Vector2(360f, 108f),
+                new Vector2(0f, -62f),
+                new Vector2(360f, 102f),
                 YellowButtonColor,
                 DarkTextColor,
-                46
+                44
             );
             rhythmStartBtn.onClick.AddListener(() => SetState(GameState.RhythmPlaying));
 
@@ -647,11 +670,11 @@ namespace DoubleMouse
                 "RhythmSettingsBtn",
                 _rhythmMenuPanel.transform,
                 "マウス設定",
-                new Vector2(0f, -155f),
-                new Vector2(280f, 70f),
+                new Vector2(0f, -168f),
+                new Vector2(280f, 66f),
                 SecondaryBtnColor,
                 Color.white,
-                28
+                26
             );
             rhythmSettingsBtn.onClick.AddListener(() => OpenSettings(GameState.RhythmMenu));
 
@@ -659,11 +682,11 @@ namespace DoubleMouse
                 "RhythmBackSelectBtn",
                 _rhythmMenuPanel.transform,
                 "ゲーム選択へ",
-                new Vector2(0f, -235f),
-                new Vector2(240f, 56f),
+                new Vector2(0f, -244f),
+                new Vector2(240f, 54f),
                 SecondaryBtnColor,
                 new Color(0.9f, 0.86f, 1f, 0.9f),
-                23
+                22
             );
             rhythmBackBtn.onClick.AddListener(() => SetState(GameState.GameSelect));
 
@@ -671,9 +694,9 @@ namespace DoubleMouse
                 "RhythmStatus",
                 _rhythmMenuPanel.transform,
                 "",
-                new Vector2(0f, -315f),
-                new Vector2(1400f, 60f),
-                24,
+                new Vector2(0f, -322f),
+                new Vector2(1400f, 54f),
+                23,
                 new Color(0.84f, 0.80f, 0.94f, 0.9f),
                 FontStyle.Normal,
                 TextAnchor.MiddleCenter
