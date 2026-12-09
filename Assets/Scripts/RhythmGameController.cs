@@ -1017,6 +1017,10 @@ namespace DoubleMouse
                 float midTime = (n.time + n.endTime) * 0.5f;
                 AddLegacyMidMarker(ln, root.transform, midPos, midTime, noteColor);
             }
+            if (_tmpPathPoints.Count >= 2)
+            {
+                AddLegacyMidMarker(ln, root.transform, _tmpPathPoints[_tmpPathPoints.Count - 1], n.endTime, noteColor);
+            }
 
             var orbImg = CreateImage("TrackOrb", root.transform, _circleSprite, Color.white);
             orbImg.raycastTarget = false;
