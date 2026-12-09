@@ -7,6 +7,14 @@ namespace DoubleMouse
 {
     public class RhythmGameController
     {
+        private sealed class LongMidMarker
+        {
+            public float Time;
+            public GameObject RootObj;
+            public RectTransform ApproachRect;
+            public Image ApproachImage;
+        }
+
         private sealed class LiveNote
         {
             public RhythmNoteData Data;
@@ -24,6 +32,7 @@ namespace DoubleMouse
             public GameObject LongChevronsObj;
             public readonly List<Image> OuterImages = new List<Image>(2);
             public readonly List<Image> ChevronImages = new List<Image>(16);
+            public readonly List<LongMidMarker> MidMarkers = new List<LongMidMarker>(4);
             public RectTransform TrackOrbRect;
             public Image TrackOrbImage;
 
@@ -56,8 +65,25 @@ namespace DoubleMouse
         {
             public LiveNote NoteA;
             public LiveNote NoteB;
+            public bool AllowWhileNoteAHolding;
             public RectTransform LineRect;
             public Image LineImage;
+        }
+
+        private sealed class LiveLongSpan
+        {
+            public int LongId;
+            public int Hand;
+            public float StartTime;
+            public float EndTime;
+            public readonly List<RhythmNoteData> Nodes = new List<RhythmNoteData>(8);
+            public GameObject OuterObj;
+            public GameObject InnerObj;
+            public GameObject ChevronsObj;
+            public readonly List<Image> OuterImages = new List<Image>(8);
+            public readonly List<Image> ChevronImages = new List<Image>(32);
+            public RectTransform TrackOrbRect;
+            public Image TrackOrbImage;
         }
 
         // Visual palette matching Image 1
@@ -124,6 +150,7 @@ namespace DoubleMouse
         private RhythmDifficulty _currentDifficulty;
 
         private readonly List<LiveNote> _liveNotes = new List<LiveNote>(32);
+        private readonly List<LiveLongSpan> _liveLongSpans = new List<LiveLongSpan>(16);
         private readonly List<SimPairLine> _simLines = new List<SimPairLine>(16);
         private readonly List<FloatingJudge> _judges = new List<FloatingJudge>(24);
         private readonly List<BurstRing> _bursts = new List<BurstRing>(24);
@@ -331,7 +358,7 @@ namespace DoubleMouse
             _orangePulse = 0f;
             UpdateCrosshairVisuals();
 
-            _hudDifficultyText.text = difficulty.ToString().ToUpperInvariant();
+            _hudDifficultyText.text = FormatDifficultyName(difficulty);
             UpdateHud();
 
             _musicSource.Stop();
@@ -462,7 +489,8 @@ namespace DoubleMouse
                 var ln = _liveNotes[i];
                 if (ln.JudgedStart || ln.Finished || ln.Data.hand != hand) continue;
 
-                bool noteIsCrit = (RhythmNoteType)ln.Data.type == RhythmNoteType.Critical;
+                var ntype = (RhythmNoteType)ln.Data.type;
+                bool noteIsCrit = (ntype == RhythmNoteType.Critical || ntype == RhythmNoteType.LongEndCritical);
                 if (noteIsCrit != isOppositeCritClick) continue;
 
                 float dt = Mathf.Abs(ln.Data.time - _songTime);
@@ -490,14 +518,16 @@ namespace DoubleMouse
 
             float absDt = Mathf.Abs(best.Data.time - _songTime);
             Color noteColor = hand == 0 ? CyanNoteColor : YellowNoteColor;
-            var ntype = (RhythmNoteType)best.Data.type;
+            var hitType = (RhythmNoteType)best.Data.type;
+            bool isCritType = (hitType == RhythmNoteType.Critical || hitType == RhythmNoteType.LongEndCritical);
+            bool isLegacyLong = (hitType == RhythmNoteType.Long && best.Data.longId <= 0);
             Vector2 hitPos = new Vector2(best.Data.x, best.Data.y);
 
             best.JudgedStart = true;
 
             if (absDt <= PerfectWindow)
             {
-                if (ntype == RhythmNoteType.Critical)
+                if (isCritType)
                 {
                     RegisterJudge(hitPos, "CRITICAL!", CritColor, 500, ref _perfectCount, true);
                 }
@@ -508,16 +538,16 @@ namespace DoubleMouse
             }
             else if (absDt <= GreatWindow)
             {
-                RegisterJudge(hitPos, ntype == RhythmNoteType.Critical ? "CRIT GREAT" : "GREAT", GreatColor, ntype == RhythmNoteType.Critical ? 350 : 200, ref _greatCount, ntype == RhythmNoteType.Critical);
+                RegisterJudge(hitPos, isCritType ? "CRIT GREAT" : "GREAT", GreatColor, isCritType ? 350 : 200, ref _greatCount, isCritType);
             }
             else
             {
-                RegisterJudge(hitPos, "GOOD", GoodColor, ntype == RhythmNoteType.Critical ? 200 : 100, ref _goodCount, ntype == RhythmNoteType.Critical);
+                RegisterJudge(hitPos, "GOOD", GoodColor, isCritType ? 200 : 100, ref _goodCount, isCritType);
             }
 
             SpawnBurst(hitPos, noteColor, 130f, 0.24f);
 
-            if (ntype == RhythmNoteType.Long)
+            if (isLegacyLong)
             {
                 best.Holding = true;
                 if (best.ApproachRect != null) best.ApproachRect.gameObject.SetActive(false);
@@ -546,10 +576,29 @@ namespace DoubleMouse
 
                 var n = ln.Data;
                 var ntype = (RhythmNoteType)n.type;
+                bool isLegacyLong = (ntype == RhythmNoteType.Long && n.longId <= 0);
                 Color noteColor = n.hand == 0 ? CyanNoteColor : YellowNoteColor;
 
                 if (!ln.JudgedStart)
                 {
+                    // Auto-judge LongMid (3) and LongEnd (4) when holding primary button over the point at its time
+                    if (ntype == RhythmNoteType.LongMid || ntype == RhythmNoteType.LongEnd)
+                    {
+                        bool held = n.hand == 0 ? leftPrimaryHeld : rightPrimaryHeld;
+                        Vector2 cursorPos = n.hand == 0 ? _bluePos : _orangePos;
+                        Vector2 notePos = new Vector2(n.x, n.y);
+                        if (held && Mathf.Abs(n.time - _songTime) <= 0.065f && (cursorPos - notePos).magnitude <= HitRadius)
+                        {
+                            ln.JudgedStart = true;
+                            ln.Finished = true;
+                            RegisterJudge(notePos, "PERFECT!", PerfectColor, 300, ref _perfectCount, false);
+                            SpawnBurst(notePos, noteColor, 130f, 0.24f);
+                            DestroyLiveNote(ln);
+                            _liveNotes.RemoveAt(i);
+                            continue;
+                        }
+                    }
+
                     float remain = n.time - _songTime;
                     if (remain < -GoodWindow)
                     {
@@ -570,9 +619,14 @@ namespace DoubleMouse
                         ac.a = Mathf.Lerp(0.25f, 0.95f, t);
                         ln.ApproachImage.color = ac;
                     }
+                    if (isLegacyLong)
+                    {
+                        UpdateLegacyLongMidMarkers(ln, noteColor, approach);
+                    }
                 }
-                else if (ntype == RhythmNoteType.Long && ln.Holding)
+                else if (isLegacyLong && ln.Holding)
                 {
+                    UpdateLegacyLongMidMarkers(ln, noteColor, approach);
                     float totalDur = Mathf.Max(0.1f, n.endTime - n.time);
                     float progress = Mathf.Clamp01((_songTime - n.time) / totalDur);
                     Vector2 orbPos = SampleLongPath(n, progress);
@@ -626,7 +680,42 @@ namespace DoubleMouse
                 }
             }
 
+            UpdateLiveLongSpans(leftPrimaryHeld, rightPrimaryHeld);
             UpdateSimLines(approach);
+        }
+
+        private void UpdateLiveLongSpans(bool leftPrimaryHeld, bool rightPrimaryHeld)
+        {
+            for (int i = _liveLongSpans.Count - 1; i >= 0; i--)
+            {
+                var span = _liveLongSpans[i];
+                if (_songTime > span.EndTime + GoodWindow)
+                {
+                    DestroyLongSpan(span);
+                    _liveLongSpans.RemoveAt(i);
+                    continue;
+                }
+
+                bool activeHold = (_songTime >= span.StartTime - 0.05f && _songTime <= span.EndTime + 0.05f)
+                    && (span.Hand == 0 ? leftPrimaryHeld : rightPrimaryHeld);
+                float factor = activeHold ? 1.0f : 0.72f;
+                Color baseCol = span.Hand == 0 ? CyanNoteColor : YellowNoteColor;
+                Color outerCol = new Color(baseCol.r * factor, baseCol.g * factor, baseCol.b * factor, 1f);
+                Color chevCol = new Color(baseCol.r * factor, baseCol.g * factor, baseCol.b * factor, 0.95f);
+
+                for (int k = 0; k < span.OuterImages.Count; k++) span.OuterImages[k].color = outerCol;
+                for (int k = 0; k < span.ChevronImages.Count; k++) span.ChevronImages[k].color = chevCol;
+
+                if (span.TrackOrbImage != null)
+                {
+                    bool showOrb = _songTime >= span.StartTime && _songTime <= span.EndTime;
+                    span.TrackOrbImage.gameObject.SetActive(showOrb);
+                    if (showOrb)
+                    {
+                        span.TrackOrbRect.anchoredPosition = SampleSpanPosition(span.Nodes, _songTime);
+                    }
+                }
+            }
         }
 
         private void UpdateSimLines(float approach)
@@ -634,14 +723,23 @@ namespace DoubleMouse
             for (int i = _simLines.Count - 1; i >= 0; i--)
             {
                 var sl = _simLines[i];
-                if (sl.NoteA == null || sl.NoteB == null || sl.NoteA.JudgedStart || sl.NoteB.JudgedStart || sl.NoteA.Finished || sl.NoteB.Finished)
+                bool invalid = sl.NoteB == null || sl.NoteB.JudgedStart || sl.NoteB.Finished;
+                if (!invalid && sl.NoteA != null)
+                {
+                    invalid = sl.AllowWhileNoteAHolding ? sl.NoteA.Finished : (sl.NoteA.JudgedStart || sl.NoteA.Finished);
+                }
+
+                if (invalid)
                 {
                     if (sl.LineRect != null) UnityEngine.Object.Destroy(sl.LineRect.gameObject);
                     _simLines.RemoveAt(i);
                     continue;
                 }
 
-                float remain = Mathf.Min(sl.NoteA.Data.time, sl.NoteB.Data.time) - _songTime;
+                float refTime = sl.NoteA != null && !sl.AllowWhileNoteAHolding
+                    ? Mathf.Min(sl.NoteA.Data.time, sl.NoteB.Data.time)
+                    : sl.NoteB.Data.time;
+                float remain = refTime - _songTime;
                 float t = Mathf.Clamp01(1f - remain / approach);
                 sl.LineImage.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.30f, 0.92f, t));
             }
@@ -651,27 +749,34 @@ namespace DoubleMouse
         {
             Color noteColor = n.hand == 0 ? CyanNoteColor : YellowNoteColor;
             var ntype = (RhythmNoteType)n.type;
+            bool isLegacyLong = (ntype == RhythmNoteType.Long && n.longId <= 0);
 
             var ln = new LiveNote
             {
                 Data = n
             };
 
-            if (ntype == RhythmNoteType.Long)
+            if (isLegacyLong)
             {
                 BuildLongNoteVisual(ln, n, noteColor);
             }
             else
             {
-                var root = new GameObject(ntype == RhythmNoteType.Critical ? "CritNote" : "TapNote");
+                if (n.longId > 0)
+                {
+                    EnsureLongSpanVisual(n.longId, n.hand, noteColor);
+                }
+
+                var root = new GameObject($"Note_{ntype}");
                 root.transform.SetParent(_notesLayer, false);
                 var rootRect = root.AddComponent<RectTransform>();
                 rootRect.anchoredPosition = new Vector2(n.x, n.y);
                 rootRect.sizeDelta = Vector2.zero;
                 ln.Root = root;
 
-                Sprite headSprite = ntype == RhythmNoteType.Critical ? _hollowStarSprite : _thickRingSprite;
-                float headSize = ntype == RhythmNoteType.Critical ? 141f : 124f;
+                bool isStar = (ntype == RhythmNoteType.Critical || ntype == RhythmNoteType.LongEndCritical);
+                Sprite headSprite = isStar ? _hollowStarSprite : _thickRingSprite;
+                float headSize = isStar ? 141f : 124f;
 
                 var headImg = CreateImage("Head", root.transform, headSprite, noteColor);
                 headImg.raycastTarget = false;
@@ -679,9 +784,23 @@ namespace DoubleMouse
                 ln.HeadRect = headImg.rectTransform;
                 ln.HeadImage = headImg;
 
+                if (ntype == RhythmNoteType.LongStart)
+                {
+                    var dot = CreateImage("CenterDot", root.transform, _circleSprite, noteColor);
+                    dot.raycastTarget = false;
+                    dot.rectTransform.sizeDelta = new Vector2(32f, 32f);
+                }
+                else if (ntype == RhythmNoteType.LongEnd)
+                {
+                    var innerRing = CreateImage("EndInnerRing", root.transform, _thinRingSprite, noteColor);
+                    innerRing.raycastTarget = false;
+                    innerRing.rectTransform.sizeDelta = new Vector2(72f, 72f);
+                }
+
                 var appImg = CreateImage("Approach", root.transform, _thinRingSprite, noteColor);
                 appImg.raycastTarget = false;
-                appImg.rectTransform.sizeDelta = new Vector2(126f, 126f);
+                float appSize = 126f;
+                appImg.rectTransform.sizeDelta = new Vector2(appSize, appSize);
                 ln.ApproachRect = appImg.rectTransform;
                 ln.ApproachImage = appImg;
             }
@@ -690,24 +809,138 @@ namespace DoubleMouse
             for (int i = 0; i < _liveNotes.Count; i++)
             {
                 var other = _liveNotes[i];
-                if (!other.JudgedStart && !other.Finished && Mathf.Abs(other.Data.time - n.time) <= 0.02f)
+                if (other.Data.hand == n.hand || other.Finished) continue;
+
+                // 1. Exact simultaneous onset
+                if (!other.JudgedStart && Mathf.Abs(other.Data.time - n.time) <= 0.02f)
                 {
-                    var lineImg = CreateImage("SimLine", _simLinesLayer, null, new Color(1f, 1f, 1f, 0.7f));
-                    lineImg.raycastTarget = false;
-                    var lineRect = lineImg.rectTransform;
-                    lineRect.pivot = new Vector2(0f, 0.5f);
-                    UpdateLine(lineRect, new Vector2(other.Data.x, other.Data.y), new Vector2(n.x, n.y), 6f);
-                    _simLines.Add(new SimPairLine
+                    AddSimLine(other, ln, false, new Vector2(other.Data.x, other.Data.y), new Vector2(n.x, n.y));
+                }
+                // 2. Tap/Crit arriving during an opposite-hand legacy Long Note
+                else if ((ntype == RhythmNoteType.Tap || ntype == RhythmNoteType.Critical)
+                    && other.Data.type == (int)RhythmNoteType.Long && other.Data.longId <= 0
+                    && n.time > other.Data.time + 0.02f && n.time <= other.Data.endTime + 0.02f)
+                {
+                    float frac = Mathf.Clamp01((n.time - other.Data.time) / Mathf.Max(0.01f, other.Data.endTime - other.Data.time));
+                    Vector2 lPos = SampleLongPath(other.Data, frac);
+                    AddSimLine(other, ln, true, lPos, new Vector2(n.x, n.y));
+                }
+            }
+
+            // 3. Tap/Crit arriving during an opposite-hand node-based Long Note (longId > 0)
+            if (ntype == RhythmNoteType.Tap || ntype == RhythmNoteType.Critical)
+            {
+                for (int s = 0; s < _liveLongSpans.Count; s++)
+                {
+                    var span = _liveLongSpans[s];
+                    if (span.Hand == n.hand) continue;
+                    if (n.time > span.StartTime + 0.02f && n.time <= span.EndTime + 0.02f)
                     {
-                        NoteA = other,
-                        NoteB = ln,
-                        LineRect = lineRect,
-                        LineImage = lineImg
-                    });
+                        Vector2 lPos = SampleSpanPosition(span.Nodes, n.time);
+                        AddSimLine(null, ln, false, lPos, new Vector2(n.x, n.y));
+                    }
                 }
             }
 
             _liveNotes.Add(ln);
+        }
+
+        private void AddSimLine(LiveNote noteA, LiveNote noteB, bool allowHolding, Vector2 posA, Vector2 posB)
+        {
+            var lineImg = CreateImage("SimLine", _simLinesLayer, null, new Color(1f, 1f, 1f, 0.7f));
+            lineImg.raycastTarget = false;
+            var lineRect = lineImg.rectTransform;
+            lineRect.pivot = new Vector2(0f, 0.5f);
+            UpdateLine(lineRect, posA, posB, 6f);
+            _simLines.Add(new SimPairLine
+            {
+                NoteA = noteA,
+                NoteB = noteB,
+                AllowWhileNoteAHolding = allowHolding,
+                LineRect = lineRect,
+                LineImage = lineImg
+            });
+        }
+
+        private void EnsureLongSpanVisual(int longId, int hand, Color noteColor)
+        {
+            for (int i = 0; i < _liveLongSpans.Count; i++)
+            {
+                if (_liveLongSpans[i].LongId == longId) return;
+            }
+            if (_currentChart == null || _currentChart.notes == null) return;
+
+            var span = new LiveLongSpan
+            {
+                LongId = longId,
+                Hand = hand
+            };
+
+            for (int i = 0; i < _currentChart.notes.Count; i++)
+            {
+                var item = _currentChart.notes[i];
+                if (item.longId == longId)
+                {
+                    span.Nodes.Add(item);
+                }
+            }
+            if (span.Nodes.Count < 2) return;
+
+            span.Nodes.Sort((a, b) => a.time.CompareTo(b.time));
+            span.StartTime = span.Nodes[0].time;
+            span.EndTime = span.Nodes[span.Nodes.Count - 1].time;
+
+            span.OuterObj = new GameObject($"LongSpanOuter_{longId}");
+            span.OuterObj.transform.SetParent(_longOuterLayer, false);
+            StretchFull(span.OuterObj.AddComponent<RectTransform>());
+
+            span.InnerObj = new GameObject($"LongSpanInner_{longId}");
+            span.InnerObj.transform.SetParent(_longInnerLayer, false);
+            StretchFull(span.InnerObj.AddComponent<RectTransform>());
+
+            span.ChevronsObj = new GameObject($"LongSpanChevrons_{longId}");
+            span.ChevronsObj.transform.SetParent(_longChevronsLayer, false);
+            StretchFull(span.ChevronsObj.AddComponent<RectTransform>());
+
+            Color mutedCol = new Color(noteColor.r * 0.72f, noteColor.g * 0.72f, noteColor.b * 0.72f, 1f);
+            Color chevronCol = new Color(noteColor.r * 0.65f, noteColor.g * 0.65f, noteColor.b * 0.65f, 0.95f);
+
+            for (int i = 0; i < span.Nodes.Count - 1; i++)
+            {
+                Vector2 a = new Vector2(span.Nodes[i].x, span.Nodes[i].y);
+                Vector2 b = new Vector2(span.Nodes[i + 1].x, span.Nodes[i + 1].y);
+                AddCapsuleSegment(span.OuterObj.transform, a, b, LongOuterWidth, mutedCol, span.OuterImages);
+                AddCapsuleSegment(span.InnerObj.transform, a, b, LongInnerWidth, PlayfieldBlack, null);
+                AddChevronsAlongSegment(span.ChevronsObj.transform, a, b, chevronCol, span.ChevronImages);
+            }
+
+            var orbImg = CreateImage($"LongSpanOrb_{longId}", _effectsLayer, _circleSprite, Color.white);
+            orbImg.raycastTarget = false;
+            orbImg.rectTransform.sizeDelta = new Vector2(60f, 60f);
+            orbImg.rectTransform.anchoredPosition = new Vector2(span.Nodes[0].x, span.Nodes[0].y);
+            orbImg.gameObject.SetActive(false);
+            span.TrackOrbRect = orbImg.rectTransform;
+            span.TrackOrbImage = orbImg;
+
+            _liveLongSpans.Add(span);
+        }
+
+        private static Vector2 SampleSpanPosition(List<RhythmNoteData> nodes, float targetTime)
+        {
+            if (nodes.Count == 0) return Vector2.zero;
+            if (targetTime <= nodes[0].time) return new Vector2(nodes[0].x, nodes[0].y);
+            for (int i = 0; i < nodes.Count - 1; i++)
+            {
+                var a = nodes[i];
+                var b = nodes[i + 1];
+                if (targetTime <= b.time + 1e-4f)
+                {
+                    float t = Mathf.Clamp01((targetTime - a.time) / Mathf.Max(0.001f, b.time - a.time));
+                    return Vector2.Lerp(new Vector2(a.x, a.y), new Vector2(b.x, b.y), t);
+                }
+            }
+            var last = nodes[nodes.Count - 1];
+            return new Vector2(last.x, last.y);
         }
 
         private void BuildLongNoteVisual(LiveNote ln, RhythmNoteData n, Color noteColor)
@@ -762,6 +995,33 @@ namespace DoubleMouse
             ln.ApproachRect = appImg.rectTransform;
             ln.ApproachImage = appImg;
 
+            float totalLen = 0f;
+            for (int s = 0; s < _tmpPathPoints.Count - 1; s++)
+            {
+                totalLen += (_tmpPathPoints[s + 1] - _tmpPathPoints[s]).magnitude;
+            }
+            if (_tmpPathPoints.Count >= 3)
+            {
+                float accum = 0f;
+                for (int m = 1; m < _tmpPathPoints.Count - 1; m++)
+                {
+                    accum += (_tmpPathPoints[m] - _tmpPathPoints[m - 1]).magnitude;
+                    float frac = totalLen > 0.01f ? Mathf.Clamp01(accum / totalLen) : (m / (float)(_tmpPathPoints.Count - 1));
+                    float midTime = Mathf.Lerp(n.time, n.endTime, frac);
+                    AddLegacyMidMarker(ln, root.transform, _tmpPathPoints[m], midTime, noteColor);
+                }
+            }
+            else if (_tmpPathPoints.Count == 2)
+            {
+                Vector2 midPos = Vector2.Lerp(_tmpPathPoints[0], _tmpPathPoints[1], 0.5f);
+                float midTime = (n.time + n.endTime) * 0.5f;
+                AddLegacyMidMarker(ln, root.transform, midPos, midTime, noteColor);
+            }
+            if (_tmpPathPoints.Count >= 2)
+            {
+                AddLegacyMidMarker(ln, root.transform, _tmpPathPoints[_tmpPathPoints.Count - 1], n.endTime, noteColor);
+            }
+
             var orbImg = CreateImage("TrackOrb", root.transform, _circleSprite, Color.white);
             orbImg.raycastTarget = false;
             orbImg.rectTransform.anchoredPosition = p0;
@@ -769,6 +1029,61 @@ namespace DoubleMouse
             orbImg.gameObject.SetActive(false);
             ln.TrackOrbRect = orbImg.rectTransform;
             ln.TrackOrbImage = orbImg;
+        }
+
+        private void AddLegacyMidMarker(LiveNote ln, Transform parent, Vector2 pos, float midTime, Color noteColor)
+        {
+            var midRoot = new GameObject("LongMidMarker");
+            midRoot.transform.SetParent(parent, false);
+            var midRootRect = midRoot.AddComponent<RectTransform>();
+            midRootRect.anchoredPosition = pos;
+            midRootRect.sizeDelta = Vector2.zero;
+
+            var midHead = CreateImage("MidRing", midRoot.transform, _thickRingSprite, noteColor);
+            midHead.raycastTarget = false;
+            midHead.rectTransform.sizeDelta = new Vector2(124f, 124f);
+
+            var midApp = CreateImage("MidApproach", midRoot.transform, _thinRingSprite, noteColor);
+            midApp.raycastTarget = false;
+            midApp.rectTransform.sizeDelta = new Vector2(126f, 126f);
+            midApp.gameObject.SetActive(false);
+
+            ln.MidMarkers.Add(new LongMidMarker
+            {
+                Time = midTime,
+                RootObj = midRoot,
+                ApproachRect = midApp.rectTransform,
+                ApproachImage = midApp
+            });
+        }
+
+        private void UpdateLegacyLongMidMarkers(LiveNote ln, Color noteColor, float approach)
+        {
+            for (int m = 0; m < ln.MidMarkers.Count; m++)
+            {
+                var marker = ln.MidMarkers[m];
+                if (marker.RootObj == null) continue;
+                float remain = marker.Time - _songTime;
+                if (remain < -0.05f)
+                {
+                    marker.RootObj.SetActive(false);
+                    continue;
+                }
+                marker.RootObj.SetActive(true);
+                if (remain <= approach)
+                {
+                    marker.ApproachRect.gameObject.SetActive(true);
+                    float t = Mathf.Clamp01(1f - remain / approach);
+                    marker.ApproachRect.localScale = Vector3.one * Mathf.Lerp(2.35f, 1.0f, t);
+                    var ac = noteColor;
+                    ac.a = Mathf.Lerp(0.25f, 0.95f, t);
+                    marker.ApproachImage.color = ac;
+                }
+                else
+                {
+                    marker.ApproachRect.gameObject.SetActive(false);
+                }
+            }
         }
 
         private void AddCapsuleSegment(Transform parent, Vector2 a, Vector2 b, float thickness, Color color, List<Image> outImages)
@@ -1015,6 +1330,23 @@ namespace DoubleMouse
 
         private DifficultyChart FindChart(RhythmDifficulty difficulty)
         {
+            if (difficulty == RhythmDifficulty.CustomA || difficulty == RhythmDifficulty.CustomB || difficulty == RhythmDifficulty.CustomC)
+            {
+                string suffix = difficulty == RhythmDifficulty.CustomA ? "A" : (difficulty == RhythmDifficulty.CustomB ? "B" : "C");
+                string fileName = $"CustomChart_{suffix}";
+                string diskPath = System.IO.Path.Combine(Application.dataPath, "Resources", "Charts", fileName + ".json");
+                if (System.IO.File.Exists(diskPath))
+                {
+                    return JsonUtility.FromJson<DifficultyChart>(System.IO.File.ReadAllText(diskPath));
+                }
+                var customAsset = Resources.Load<TextAsset>("Charts/" + fileName);
+                if (customAsset != null)
+                {
+                    return JsonUtility.FromJson<DifficultyChart>(customAsset.text);
+                }
+                return null;
+            }
+
             if (_chartCollection == null || _chartCollection.difficulties == null || _chartCollection.difficulties.Count == 0)
             {
                 return null;
@@ -1031,12 +1363,31 @@ namespace DoubleMouse
             return _chartCollection.difficulties[0];
         }
 
+        private static string FormatDifficultyName(RhythmDifficulty difficulty)
+        {
+            switch (difficulty)
+            {
+                case RhythmDifficulty.CustomA: return "創作譜面 A";
+                case RhythmDifficulty.CustomB: return "創作譜面 B";
+                case RhythmDifficulty.CustomC: return "創作譜面 C";
+                default: return difficulty.ToString().ToUpperInvariant();
+            }
+        }
+
         private static void DestroyLiveNote(LiveNote ln)
         {
             if (ln.Root != null) UnityEngine.Object.Destroy(ln.Root);
             if (ln.LongOuterObj != null) UnityEngine.Object.Destroy(ln.LongOuterObj);
             if (ln.LongInnerObj != null) UnityEngine.Object.Destroy(ln.LongInnerObj);
             if (ln.LongChevronsObj != null) UnityEngine.Object.Destroy(ln.LongChevronsObj);
+        }
+
+        private static void DestroyLongSpan(LiveLongSpan span)
+        {
+            if (span.OuterObj != null) UnityEngine.Object.Destroy(span.OuterObj);
+            if (span.InnerObj != null) UnityEngine.Object.Destroy(span.InnerObj);
+            if (span.ChevronsObj != null) UnityEngine.Object.Destroy(span.ChevronsObj);
+            if (span.TrackOrbImage != null) UnityEngine.Object.Destroy(span.TrackOrbImage.gameObject);
         }
 
         private void CleanupLiveObjects()
@@ -1046,6 +1397,12 @@ namespace DoubleMouse
                 DestroyLiveNote(_liveNotes[i]);
             }
             _liveNotes.Clear();
+
+            for (int i = 0; i < _liveLongSpans.Count; i++)
+            {
+                DestroyLongSpan(_liveLongSpans[i]);
+            }
+            _liveLongSpans.Clear();
 
             for (int i = 0; i < _simLines.Count; i++)
             {

@@ -9,14 +9,21 @@ namespace DoubleMouse
         Normal = 1,
         Hard = 2,
         Expert = 3,
-        Master = 4
+        Master = 4,
+        CustomA = 5,
+        CustomB = 6,
+        CustomC = 7
     }
 
     public enum RhythmNoteType
     {
         Tap = 0,
         Critical = 1,
-        Long = 2
+        Long = 2,
+        LongStart = 2,
+        LongMid = 3,
+        LongEnd = 4,
+        LongEndCritical = 5
     }
 
     [Serializable]
@@ -24,8 +31,12 @@ namespace DoubleMouse
     {
         public int type;
         public int hand; // 0 = Left (Cyan), 1 = Right (Yellow)
+        public int longId;
+        public float beat;
         public float time;
         public float endTime;
+        public int gx;
+        public int gy;
         public float x;
         public float y;
         public float midX;
@@ -42,6 +53,7 @@ namespace DoubleMouse
         public string difficulty;
         public float approachTime;
         public float bpm;
+        public float beatOffset;
         public List<RhythmNoteData> notes;
     }
 

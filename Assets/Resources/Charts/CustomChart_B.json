@@ -1,0 +1,24 @@
+{
+  "difficulty": "CUSTOM_B",
+  "approachTime": 0.96,
+  "bpm": 152,
+  "beatOffset": 0.3197,
+  "notes": [
+    {
+      "type": 0,
+      "hand": 0,
+      "longId": 0,
+      "beat": 0,
+      "time": 0.3197,
+      "endTime": 0.3197,
+      "gx": 0,
+      "gy": 0,
+      "x": -648,
+      "y": 270,
+      "midX": -648,
+      "midY": 270,
+      "endX": -648,
+      "endY": 270
+    }
+  ]
+}
