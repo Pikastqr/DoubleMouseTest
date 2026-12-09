@@ -52,6 +52,14 @@ namespace DoubleMouse
             public Color BaseColor;
         }
 
+        private sealed class SimPairLine
+        {
+            public LiveNote NoteA;
+            public LiveNote NoteB;
+            public RectTransform LineRect;
+            public Image LineImage;
+        }
+
         // Visual palette matching Image 1
         private static readonly Color PlayfieldBlack = Color.black;
         private static readonly Color NeonMagenta = new Color32(255, 0, 204, 255);     // #FF00CC
@@ -69,10 +77,10 @@ namespace DoubleMouse
         private const float PerfectWindow = 0.095f;
         private const float GreatWindow = 0.175f;
         private const float GoodWindow = 0.265f;
-        private const float HitRadius = 158f;
-        private const float LongFollowRadius = 175f;
-        private const float LongOuterWidth = 108f;
-        private const float LongInnerWidth = 76f;
+        private const float HitRadius = 174f;
+        private const float LongFollowRadius = 192f;
+        private const float LongOuterWidth = 119f;
+        private const float LongInnerWidth = 84f;
 
         private readonly RectTransform _canvasRect;
         private readonly GameObject _panel;
@@ -95,6 +103,7 @@ namespace DoubleMouse
         private RectTransform _longOuterLayer;
         private RectTransform _longInnerLayer;
         private RectTransform _longChevronsLayer;
+        private RectTransform _simLinesLayer;
         private RectTransform _notesLayer;
         private RectTransform _effectsLayer;
 
@@ -115,6 +124,7 @@ namespace DoubleMouse
         private RhythmDifficulty _currentDifficulty;
 
         private readonly List<LiveNote> _liveNotes = new List<LiveNote>(32);
+        private readonly List<SimPairLine> _simLines = new List<SimPairLine>(16);
         private readonly List<FloatingJudge> _judges = new List<FloatingJudge>(24);
         private readonly List<BurstRing> _bursts = new List<BurstRing>(24);
         private readonly List<Vector2> _tmpPathPoints = new List<Vector2>(8);
@@ -189,6 +199,7 @@ namespace DoubleMouse
             _longOuterLayer = CreateLayer("LongOuterLayer", _panel.transform);
             _longInnerLayer = CreateLayer("LongInnerLayer", _panel.transform);
             _longChevronsLayer = CreateLayer("LongChevronsLayer", _panel.transform);
+            _simLinesLayer = CreateLayer("SimLinesLayer", _panel.transform);
             _notesLayer = CreateLayer("NotesLayer", _panel.transform);
             _effectsLayer = CreateLayer("EffectsLayer", _panel.transform);
 
@@ -608,11 +619,31 @@ namespace DoubleMouse
                         GetLongPoints(n, _tmpPathPoints);
                         Vector2 endPos = _tmpPathPoints[_tmpPathPoints.Count - 1];
                         RegisterJudge(endPos, "PERFECT!", PerfectColor, 300, ref _perfectCount, false);
-                        SpawnBurst(endPos, noteColor, 145f, 0.26f);
+                        SpawnBurst(endPos, noteColor, 160f, 0.26f);
                         DestroyLiveNote(ln);
                         _liveNotes.RemoveAt(i);
                     }
                 }
+            }
+
+            UpdateSimLines(approach);
+        }
+
+        private void UpdateSimLines(float approach)
+        {
+            for (int i = _simLines.Count - 1; i >= 0; i--)
+            {
+                var sl = _simLines[i];
+                if (sl.NoteA == null || sl.NoteB == null || sl.NoteA.JudgedStart || sl.NoteB.JudgedStart || sl.NoteA.Finished || sl.NoteB.Finished)
+                {
+                    if (sl.LineRect != null) UnityEngine.Object.Destroy(sl.LineRect.gameObject);
+                    _simLines.RemoveAt(i);
+                    continue;
+                }
+
+                float remain = Mathf.Min(sl.NoteA.Data.time, sl.NoteB.Data.time) - _songTime;
+                float t = Mathf.Clamp01(1f - remain / approach);
+                sl.LineImage.color = new Color(1f, 1f, 1f, Mathf.Lerp(0.30f, 0.92f, t));
             }
         }
 
@@ -640,7 +671,7 @@ namespace DoubleMouse
                 ln.Root = root;
 
                 Sprite headSprite = ntype == RhythmNoteType.Critical ? _hollowStarSprite : _thickRingSprite;
-                float headSize = ntype == RhythmNoteType.Critical ? 128f : 112f;
+                float headSize = ntype == RhythmNoteType.Critical ? 141f : 124f;
 
                 var headImg = CreateImage("Head", root.transform, headSprite, noteColor);
                 headImg.raycastTarget = false;
@@ -650,9 +681,30 @@ namespace DoubleMouse
 
                 var appImg = CreateImage("Approach", root.transform, _thinRingSprite, noteColor);
                 appImg.raycastTarget = false;
-                appImg.rectTransform.sizeDelta = new Vector2(114f, 114f);
+                appImg.rectTransform.sizeDelta = new Vector2(126f, 126f);
                 ln.ApproachRect = appImg.rectTransform;
                 ln.ApproachImage = appImg;
+            }
+
+            // Connect simultaneous notes with a crisp white line
+            for (int i = 0; i < _liveNotes.Count; i++)
+            {
+                var other = _liveNotes[i];
+                if (!other.JudgedStart && !other.Finished && Mathf.Abs(other.Data.time - n.time) <= 0.02f)
+                {
+                    var lineImg = CreateImage("SimLine", _simLinesLayer, null, new Color(1f, 1f, 1f, 0.7f));
+                    lineImg.raycastTarget = false;
+                    var lineRect = lineImg.rectTransform;
+                    lineRect.pivot = new Vector2(0f, 0.5f);
+                    UpdateLine(lineRect, new Vector2(other.Data.x, other.Data.y), new Vector2(n.x, n.y), 6f);
+                    _simLines.Add(new SimPairLine
+                    {
+                        NoteA = other,
+                        NoteB = ln,
+                        LineRect = lineRect,
+                        LineImage = lineImg
+                    });
+                }
             }
 
             _liveNotes.Add(ln);
@@ -701,19 +753,19 @@ namespace DoubleMouse
             var startRing = CreateImage("StartRing", root.transform, _thickRingSprite, noteColor);
             startRing.raycastTarget = false;
             startRing.rectTransform.anchoredPosition = p0;
-            startRing.rectTransform.sizeDelta = new Vector2(104f, 104f);
+            startRing.rectTransform.sizeDelta = new Vector2(115f, 115f);
 
             var appImg = CreateImage("Approach", root.transform, _thinRingSprite, noteColor);
             appImg.raycastTarget = false;
             appImg.rectTransform.anchoredPosition = p0;
-            appImg.rectTransform.sizeDelta = new Vector2(106f, 106f);
+            appImg.rectTransform.sizeDelta = new Vector2(117f, 117f);
             ln.ApproachRect = appImg.rectTransform;
             ln.ApproachImage = appImg;
 
             var orbImg = CreateImage("TrackOrb", root.transform, _circleSprite, Color.white);
             orbImg.raycastTarget = false;
             orbImg.rectTransform.anchoredPosition = p0;
-            orbImg.rectTransform.sizeDelta = new Vector2(54f, 54f);
+            orbImg.rectTransform.sizeDelta = new Vector2(60f, 60f);
             orbImg.gameObject.SetActive(false);
             ln.TrackOrbRect = orbImg.rectTransform;
             ln.TrackOrbImage = orbImg;
@@ -750,7 +802,7 @@ namespace DoubleMouse
                 var tri = CreateImage("Chevron", parent, _triangleSprite, color);
                 tri.raycastTarget = false;
                 tri.rectTransform.anchoredPosition = pos;
-                tri.rectTransform.sizeDelta = new Vector2(44f, 44f);
+                tri.rectTransform.sizeDelta = new Vector2(49f, 49f);
                 tri.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angle);
                 outImages.Add(tri);
             }
@@ -994,6 +1046,12 @@ namespace DoubleMouse
                 DestroyLiveNote(_liveNotes[i]);
             }
             _liveNotes.Clear();
+
+            for (int i = 0; i < _simLines.Count; i++)
+            {
+                if (_simLines[i].LineRect != null) UnityEngine.Object.Destroy(_simLines[i].LineRect.gameObject);
+            }
+            _simLines.Clear();
 
             for (int i = 0; i < _judges.Count; i++)
             {

@@ -20,6 +20,8 @@ namespace DoubleMouse
             RhythmMenu,
             RhythmPlaying,
             RhythmResult,
+            CardMenu,
+            CardPlaying,
             Settings
         }
 
@@ -88,6 +90,8 @@ namespace DoubleMouse
         private GameObject _rhythmMenuPanel;
         private GameObject _rhythmPlayPanel;
         private GameObject _rhythmResultPanel;
+        private GameObject _cardMenuPanel;
+        private GameObject _cardPlayPanel;
 
         // Game Select UI
         private Text _selectStatusText;
@@ -98,7 +102,7 @@ namespace DoubleMouse
         private GameObject _permissionWarningBox;
 
         // Rhythm Menu UI
-        private RhythmDifficulty _selectedDifficulty = RhythmDifficulty.Normal;
+        private RhythmDifficulty _selectedDifficulty = RhythmDifficulty.Hard;
         private Button[] _difficultyButtons;
         private Image[] _difficultyButtonImages;
         private Text[] _difficultyButtonTexts;
@@ -114,6 +118,11 @@ namespace DoubleMouse
         private Button _rhythmRetryButton;
         private Button _rhythmMenuBackButton;
         private RhythmGameController _rhythmController;
+
+        // Card Menu & Controller
+        private Text _cardMenuStatusText;
+        private GameObject _cardWarningBox;
+        private CardGameController _cardController;
 
         // Settings UI
         private Text _settingsLeftLabel;
@@ -247,7 +256,11 @@ namespace DoubleMouse
                 {
                     SetState(GameState.RhythmMenu);
                 }
-                else if (_state == GameState.StarTitle || _state == GameState.RhythmMenu)
+                else if (_state == GameState.CardPlaying)
+                {
+                    SetState(GameState.CardMenu);
+                }
+                else if (_state == GameState.StarTitle || _state == GameState.RhythmMenu || _state == GameState.CardMenu)
                 {
                     SetState(GameState.GameSelect);
                 }
@@ -264,6 +277,9 @@ namespace DoubleMouse
                 case GameState.RhythmMenu:
                     UpdateStatusAndWarning(_rhythmMenuStatusText, _rhythmWarningBox);
                     break;
+                case GameState.CardMenu:
+                    UpdateStatusAndWarning(_cardMenuStatusText, _cardWarningBox);
+                    break;
                 case GameState.Settings:
                     UpdateSettings();
                     break;
@@ -272,6 +288,9 @@ namespace DoubleMouse
                     break;
                 case GameState.RhythmPlaying:
                     _rhythmController?.Tick(_leftSensitivity, _rightSensitivity);
+                    break;
+                case GameState.CardPlaying:
+                    _cardController?.Tick(_leftSensitivity, _rightSensitivity);
                     break;
                 case GameState.StarResult:
                     if (_resultUnlockTimer > 0f)
@@ -352,6 +371,7 @@ namespace DoubleMouse
             BuildPlayPanel();
             BuildResultPanel();
             BuildRhythmPanels();
+            BuildCardPanels();
             BuildSettingsPanel();
         }
 
@@ -363,11 +383,11 @@ namespace DoubleMouse
                 "SelectStarGameBtn",
                 _gameSelectPanel.transform,
                 "星集め",
-                new Vector2(0f, 115f),
-                new Vector2(400f, 130f),
+                new Vector2(0f, 165f),
+                new Vector2(400f, 118f),
                 YellowButtonColor,
                 DarkTextColor,
-                50
+                46
             );
             starGameBtn.onClick.AddListener(() => SetState(GameState.StarTitle));
 
@@ -375,19 +395,31 @@ namespace DoubleMouse
                 "SelectRhythmGameBtn",
                 _gameSelectPanel.transform,
                 "音ゲー",
-                new Vector2(0f, -85f),
-                new Vector2(400f, 130f),
+                new Vector2(0f, 15f),
+                new Vector2(400f, 118f),
                 YellowButtonColor,
                 DarkTextColor,
-                50
+                46
             );
             rhythmGameBtn.onClick.AddListener(() => SetState(GameState.RhythmMenu));
+
+            var cardGameBtn = CreateStyledButton(
+                "SelectCardGameBtn",
+                _gameSelectPanel.transform,
+                "カードゲーム",
+                new Vector2(0f, -135f),
+                new Vector2(400f, 118f),
+                YellowButtonColor,
+                DarkTextColor,
+                44
+            );
+            cardGameBtn.onClick.AddListener(() => SetState(GameState.CardMenu));
 
             _selectStatusText = CreateText(
                 "SelectStatus",
                 _gameSelectPanel.transform,
                 "",
-                new Vector2(0f, -265f),
+                new Vector2(0f, -285f),
                 new Vector2(1400f, 70f),
                 24,
                 new Color(0.84f, 0.80f, 0.94f, 0.9f),
@@ -395,7 +427,7 @@ namespace DoubleMouse
                 TextAnchor.MiddleCenter
             );
 
-            _selectWarningBox = CreatePermissionWarningBox(_gameSelectPanel.transform, new Vector2(0f, -385f));
+            _selectWarningBox = CreatePermissionWarningBox(_gameSelectPanel.transform, new Vector2(0f, -400f));
         }
 
         private void BuildTitlePanel()
@@ -526,24 +558,24 @@ namespace DoubleMouse
                 TextAnchor.MiddleCenter
             );
 
-            // Difficulty selector row
-            string[] diffNames = { "EASY", "NORMAL", "HARD" };
-            _difficultyButtons = new Button[3];
-            _difficultyButtonImages = new Image[3];
-            _difficultyButtonTexts = new Text[3];
+            // Difficulty selector row (5 tiers: EASY / NORMAL / HARD / EXPERT / MASTER)
+            string[] diffNames = { "EASY", "NORMAL", "HARD", "EXPERT", "MASTER" };
+            _difficultyButtons = new Button[5];
+            _difficultyButtonImages = new Image[5];
+            _difficultyButtonTexts = new Text[5];
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 5; i++)
             {
                 var diff = (RhythmDifficulty)i;
                 var btn = CreateStyledButton(
                     $"DiffBtn_{diffNames[i]}",
                     _rhythmMenuPanel.transform,
                     diffNames[i],
-                    new Vector2((i - 1) * 230f, 250f),
-                    new Vector2(200f, 70f),
+                    new Vector2((i - 2) * 204f, 250f),
+                    new Vector2(186f, 68f),
                     SecondaryBtnColor,
                     Color.white,
-                    28
+                    24
                 );
                 btn.onClick.AddListener(() =>
                 {
@@ -729,9 +761,101 @@ namespace DoubleMouse
             _rhythmMenuBackButton.onClick.AddListener(() => SetState(GameState.RhythmMenu));
         }
 
+        private void BuildCardPanels()
+        {
+            _cardMenuPanel = CreatePanel("CardMenuPanel", _canvasRect);
+
+            CreateText(
+                "CardMenuHeader",
+                _cardMenuPanel.transform,
+                "カードゲーム",
+                new Vector2(0f, 265f),
+                new Vector2(700f, 80f),
+                50,
+                Color.white,
+                FontStyle.Bold,
+                TextAnchor.MiddleCenter
+            );
+
+            CreateText(
+                "CardRules",
+                _cardMenuPanel.transform,
+                "両手でカードをつかんで雪だるまへ投げて攻撃！（単発 100 ダメージ）\n" +
+                "両手同時投げでコンボ：同属性 300 / 異属性 150×2（1.0s NICE 1.1x / 0.5s GREAT 1.3x / 0.2s SPECIAL 1.5x / 0.1s JUST!! 2.0x）",
+                new Vector2(0f, 155f),
+                new Vector2(1500f, 90f),
+                22,
+                new Color32(255, 232, 165, 240),
+                FontStyle.Normal,
+                TextAnchor.MiddleCenter
+            );
+
+            var cardStartBtn = CreateStyledButton(
+                "CardStartBtn",
+                _cardMenuPanel.transform,
+                "スタート",
+                new Vector2(0f, 25f),
+                new Vector2(360f, 108f),
+                YellowButtonColor,
+                DarkTextColor,
+                46
+            );
+            cardStartBtn.onClick.AddListener(() => SetState(GameState.CardPlaying));
+
+            var cardSettingsBtn = CreateStyledButton(
+                "CardSettingsBtn",
+                _cardMenuPanel.transform,
+                "マウス設定",
+                new Vector2(0f, -95f),
+                new Vector2(280f, 70f),
+                SecondaryBtnColor,
+                Color.white,
+                28
+            );
+            cardSettingsBtn.onClick.AddListener(() => OpenSettings(GameState.CardMenu));
+
+            var cardBackBtn = CreateStyledButton(
+                "CardBackSelectBtn",
+                _cardMenuPanel.transform,
+                "ゲーム選択へ",
+                new Vector2(0f, -180f),
+                new Vector2(240f, 56f),
+                SecondaryBtnColor,
+                new Color(0.9f, 0.86f, 1f, 0.9f),
+                23
+            );
+            cardBackBtn.onClick.AddListener(() => SetState(GameState.GameSelect));
+
+            _cardMenuStatusText = CreateText(
+                "CardStatus",
+                _cardMenuPanel.transform,
+                "",
+                new Vector2(0f, -275f),
+                new Vector2(1400f, 60f),
+                24,
+                new Color(0.84f, 0.80f, 0.94f, 0.9f),
+                FontStyle.Normal,
+                TextAnchor.MiddleCenter
+            );
+
+            _cardWarningBox = CreatePermissionWarningBox(_cardMenuPanel.transform, new Vector2(0f, -390f));
+
+            _cardPlayPanel = CreatePanel("CardPlayPanel", _canvasRect);
+            _cardController = new CardGameController(
+                _canvasRect,
+                _cardPlayPanel,
+                _uiFont,
+                _audioSource,
+                _crosshairSprite,
+                _circleSprite,
+                _ringSprite,
+                _popClip
+            );
+        }
+
         private void RefreshDifficultyButtons()
         {
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < _difficultyButtons.Length; i++)
             {
                 bool selected = ((int)_selectedDifficulty == i);
                 _difficultyButtonImages[i].color = selected ? YellowButtonColor : SecondaryBtnColor;
@@ -1094,10 +1218,16 @@ namespace DoubleMouse
             _rhythmMenuPanel.SetActive(nextState == GameState.RhythmMenu);
             _rhythmPlayPanel.SetActive(nextState == GameState.RhythmPlaying);
             _rhythmResultPanel.SetActive(nextState == GameState.RhythmResult);
+            _cardMenuPanel.SetActive(nextState == GameState.CardMenu);
+            _cardPlayPanel.SetActive(nextState == GameState.CardPlaying);
 
             if (nextState != GameState.RhythmPlaying)
             {
                 _rhythmController?.StopGame();
+            }
+            if (nextState != GameState.CardPlaying)
+            {
+                _cardController?.StopGame();
             }
 
             if (nextState == GameState.StarPlaying)
@@ -1108,6 +1238,11 @@ namespace DoubleMouse
             {
                 ClearAllStars();
                 _rhythmController?.StartGame(_selectedDifficulty, _rhythmApproachSpeed);
+            }
+            else if (nextState == GameState.CardPlaying)
+            {
+                ClearAllStars();
+                _cardController?.StartGame();
             }
             else
             {
