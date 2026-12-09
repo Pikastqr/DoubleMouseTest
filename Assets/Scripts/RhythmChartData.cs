@@ -7,7 +7,9 @@ namespace DoubleMouse
     {
         Easy = 0,
         Normal = 1,
-        Hard = 2
+        Hard = 2,
+        Expert = 3,
+        Master = 4
     }
 
     public enum RhythmNoteType
