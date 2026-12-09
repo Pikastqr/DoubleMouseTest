@@ -7,6 +7,14 @@ namespace DoubleMouse
 {
     public class RhythmGameController
     {
+        private sealed class LongMidMarker
+        {
+            public float Time;
+            public GameObject RootObj;
+            public RectTransform ApproachRect;
+            public Image ApproachImage;
+        }
+
         private sealed class LiveNote
         {
             public RhythmNoteData Data;
@@ -24,6 +32,7 @@ namespace DoubleMouse
             public GameObject LongChevronsObj;
             public readonly List<Image> OuterImages = new List<Image>(2);
             public readonly List<Image> ChevronImages = new List<Image>(16);
+            public readonly List<LongMidMarker> MidMarkers = new List<LongMidMarker>(4);
             public RectTransform TrackOrbRect;
             public Image TrackOrbImage;
 
@@ -73,6 +82,8 @@ namespace DoubleMouse
             public GameObject ChevronsObj;
             public readonly List<Image> OuterImages = new List<Image>(8);
             public readonly List<Image> ChevronImages = new List<Image>(32);
+            public RectTransform TrackOrbRect;
+            public Image TrackOrbImage;
         }
 
         // Visual palette matching Image 1
@@ -608,9 +619,14 @@ namespace DoubleMouse
                         ac.a = Mathf.Lerp(0.25f, 0.95f, t);
                         ln.ApproachImage.color = ac;
                     }
+                    if (isLegacyLong)
+                    {
+                        UpdateLegacyLongMidMarkers(ln, noteColor, approach);
+                    }
                 }
                 else if (isLegacyLong && ln.Holding)
                 {
+                    UpdateLegacyLongMidMarkers(ln, noteColor, approach);
                     float totalDur = Mathf.Max(0.1f, n.endTime - n.time);
                     float progress = Mathf.Clamp01((_songTime - n.time) / totalDur);
                     Vector2 orbPos = SampleLongPath(n, progress);
@@ -689,6 +705,16 @@ namespace DoubleMouse
 
                 for (int k = 0; k < span.OuterImages.Count; k++) span.OuterImages[k].color = outerCol;
                 for (int k = 0; k < span.ChevronImages.Count; k++) span.ChevronImages[k].color = chevCol;
+
+                if (span.TrackOrbImage != null)
+                {
+                    bool showOrb = _songTime >= span.StartTime && _songTime <= span.EndTime;
+                    span.TrackOrbImage.gameObject.SetActive(showOrb);
+                    if (showOrb)
+                    {
+                        span.TrackOrbRect.anchoredPosition = SampleSpanPosition(span.Nodes, _songTime);
+                    }
+                }
             }
         }
 
@@ -750,7 +776,7 @@ namespace DoubleMouse
 
                 bool isStar = (ntype == RhythmNoteType.Critical || ntype == RhythmNoteType.LongEndCritical);
                 Sprite headSprite = isStar ? _hollowStarSprite : _thickRingSprite;
-                float headSize = isStar ? 141f : (ntype == RhythmNoteType.LongMid ? 88f : 124f);
+                float headSize = isStar ? 141f : 124f;
 
                 var headImg = CreateImage("Head", root.transform, headSprite, noteColor);
                 headImg.raycastTarget = false;
@@ -758,11 +784,11 @@ namespace DoubleMouse
                 ln.HeadRect = headImg.rectTransform;
                 ln.HeadImage = headImg;
 
-                if (ntype == RhythmNoteType.LongStart || ntype == RhythmNoteType.LongMid)
+                if (ntype == RhythmNoteType.LongStart)
                 {
                     var dot = CreateImage("CenterDot", root.transform, _circleSprite, noteColor);
                     dot.raycastTarget = false;
-                    dot.rectTransform.sizeDelta = new Vector2(ntype == RhythmNoteType.LongStart ? 32f : 24f, ntype == RhythmNoteType.LongStart ? 32f : 24f);
+                    dot.rectTransform.sizeDelta = new Vector2(32f, 32f);
                 }
                 else if (ntype == RhythmNoteType.LongEnd)
                 {
@@ -773,7 +799,7 @@ namespace DoubleMouse
 
                 var appImg = CreateImage("Approach", root.transform, _thinRingSprite, noteColor);
                 appImg.raycastTarget = false;
-                float appSize = ntype == RhythmNoteType.LongMid ? 92f : 126f;
+                float appSize = 126f;
                 appImg.rectTransform.sizeDelta = new Vector2(appSize, appSize);
                 ln.ApproachRect = appImg.rectTransform;
                 ln.ApproachImage = appImg;
@@ -888,6 +914,14 @@ namespace DoubleMouse
                 AddChevronsAlongSegment(span.ChevronsObj.transform, a, b, chevronCol, span.ChevronImages);
             }
 
+            var orbImg = CreateImage($"LongSpanOrb_{longId}", _effectsLayer, _circleSprite, Color.white);
+            orbImg.raycastTarget = false;
+            orbImg.rectTransform.sizeDelta = new Vector2(60f, 60f);
+            orbImg.rectTransform.anchoredPosition = new Vector2(span.Nodes[0].x, span.Nodes[0].y);
+            orbImg.gameObject.SetActive(false);
+            span.TrackOrbRect = orbImg.rectTransform;
+            span.TrackOrbImage = orbImg;
+
             _liveLongSpans.Add(span);
         }
 
@@ -961,6 +995,29 @@ namespace DoubleMouse
             ln.ApproachRect = appImg.rectTransform;
             ln.ApproachImage = appImg;
 
+            float totalLen = 0f;
+            for (int s = 0; s < _tmpPathPoints.Count - 1; s++)
+            {
+                totalLen += (_tmpPathPoints[s + 1] - _tmpPathPoints[s]).magnitude;
+            }
+            if (_tmpPathPoints.Count >= 3)
+            {
+                float accum = 0f;
+                for (int m = 1; m < _tmpPathPoints.Count - 1; m++)
+                {
+                    accum += (_tmpPathPoints[m] - _tmpPathPoints[m - 1]).magnitude;
+                    float frac = totalLen > 0.01f ? Mathf.Clamp01(accum / totalLen) : (m / (float)(_tmpPathPoints.Count - 1));
+                    float midTime = Mathf.Lerp(n.time, n.endTime, frac);
+                    AddLegacyMidMarker(ln, root.transform, _tmpPathPoints[m], midTime, noteColor);
+                }
+            }
+            else if (_tmpPathPoints.Count == 2)
+            {
+                Vector2 midPos = Vector2.Lerp(_tmpPathPoints[0], _tmpPathPoints[1], 0.5f);
+                float midTime = (n.time + n.endTime) * 0.5f;
+                AddLegacyMidMarker(ln, root.transform, midPos, midTime, noteColor);
+            }
+
             var orbImg = CreateImage("TrackOrb", root.transform, _circleSprite, Color.white);
             orbImg.raycastTarget = false;
             orbImg.rectTransform.anchoredPosition = p0;
@@ -968,6 +1025,61 @@ namespace DoubleMouse
             orbImg.gameObject.SetActive(false);
             ln.TrackOrbRect = orbImg.rectTransform;
             ln.TrackOrbImage = orbImg;
+        }
+
+        private void AddLegacyMidMarker(LiveNote ln, Transform parent, Vector2 pos, float midTime, Color noteColor)
+        {
+            var midRoot = new GameObject("LongMidMarker");
+            midRoot.transform.SetParent(parent, false);
+            var midRootRect = midRoot.AddComponent<RectTransform>();
+            midRootRect.anchoredPosition = pos;
+            midRootRect.sizeDelta = Vector2.zero;
+
+            var midHead = CreateImage("MidRing", midRoot.transform, _thickRingSprite, noteColor);
+            midHead.raycastTarget = false;
+            midHead.rectTransform.sizeDelta = new Vector2(124f, 124f);
+
+            var midApp = CreateImage("MidApproach", midRoot.transform, _thinRingSprite, noteColor);
+            midApp.raycastTarget = false;
+            midApp.rectTransform.sizeDelta = new Vector2(126f, 126f);
+            midApp.gameObject.SetActive(false);
+
+            ln.MidMarkers.Add(new LongMidMarker
+            {
+                Time = midTime,
+                RootObj = midRoot,
+                ApproachRect = midApp.rectTransform,
+                ApproachImage = midApp
+            });
+        }
+
+        private void UpdateLegacyLongMidMarkers(LiveNote ln, Color noteColor, float approach)
+        {
+            for (int m = 0; m < ln.MidMarkers.Count; m++)
+            {
+                var marker = ln.MidMarkers[m];
+                if (marker.RootObj == null) continue;
+                float remain = marker.Time - _songTime;
+                if (remain < -0.05f)
+                {
+                    marker.RootObj.SetActive(false);
+                    continue;
+                }
+                marker.RootObj.SetActive(true);
+                if (remain <= approach)
+                {
+                    marker.ApproachRect.gameObject.SetActive(true);
+                    float t = Mathf.Clamp01(1f - remain / approach);
+                    marker.ApproachRect.localScale = Vector3.one * Mathf.Lerp(2.35f, 1.0f, t);
+                    var ac = noteColor;
+                    ac.a = Mathf.Lerp(0.25f, 0.95f, t);
+                    marker.ApproachImage.color = ac;
+                }
+                else
+                {
+                    marker.ApproachRect.gameObject.SetActive(false);
+                }
+            }
         }
 
         private void AddCapsuleSegment(Transform parent, Vector2 a, Vector2 b, float thickness, Color color, List<Image> outImages)
@@ -1271,6 +1383,7 @@ namespace DoubleMouse
             if (span.OuterObj != null) UnityEngine.Object.Destroy(span.OuterObj);
             if (span.InnerObj != null) UnityEngine.Object.Destroy(span.InnerObj);
             if (span.ChevronsObj != null) UnityEngine.Object.Destroy(span.ChevronsObj);
+            if (span.TrackOrbImage != null) UnityEngine.Object.Destroy(span.TrackOrbImage.gameObject);
         }
 
         private void CleanupLiveObjects()

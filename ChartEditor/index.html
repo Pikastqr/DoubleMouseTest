@@ -352,7 +352,7 @@
 
   // State
   let currentSlot = "A";
-  let currentBeat = 4.0;
+  let currentBeat = 0.0;
   let unitDiv = 4;
   let wheelDiv = 4;
   let selectedHand = 0;
@@ -437,22 +437,59 @@
       longId = nextLongId++;
       activeLongByHand[selectedHand] = longId;
     } else if (selectedType === 3) {
-      // LongMid: attach to active or nearest unended LongStart of this hand
+      // LongMid: attach to spanning group, open LongStart, or active longId of this hand
       longId = findTargetLongId(selectedHand, currentBeat);
       if (longId === 0) {
         longId = nextLongId++;
         activeLongByHand[selectedHand] = longId;
+      }
+      const existingMid = notes.find(
+        n => n.longId === longId && n.type === 3 && Math.abs(n.beat - currentBeat) < 1e-3
+      );
+      if (existingMid) {
+        existingMid.gx = gx;
+        existingMid.gy = gy;
+        existingMid.x = u.x;
+        existingMid.y = u.y;
+        existingMid.midX = u.x;
+        existingMid.midY = u.y;
+        existingMid.endX = u.x;
+        existingMid.endY = u.y;
+        existingMid.order = nextOrder++;
+        sortNotes();
+        renderAll();
+        setStatus(`中間点を移動 (${gx + 1}, ${gy + 1}) | 計 ${notes.length} ノーツ`);
+        return existingMid;
       }
     } else if (selectedType === 4 || selectedType === 5) {
       // LongEnd / LongEndCritical: pair with latest unclosed LongStart of same hand
       const startNode = findOpenLongStart(selectedHand, currentBeat);
       if (startNode) {
         longId = startNode.longId;
+        // Adopt orphan LongMid nodes of this hand strictly inside (startNode.beat, currentBeat)
+        const startLongIds = new Set(notes.filter(n => n.type === 2 && n.longId > 0).map(n => n.longId));
+        const orphansToDrop = new Set();
+        for (const n of notes) {
+          if (n.hand === selectedHand && n.type === 3 && n.beat > startNode.beat + 1e-4 && n.beat < currentBeat - 1e-4 && !startLongIds.has(n.longId)) {
+            const dupInTarget = notes.some(t => t !== n && t.longId === longId && t.type === 3 && Math.abs(t.beat - n.beat) < 1e-3);
+            if (dupInTarget) {
+              orphansToDrop.add(n);
+            } else {
+              n.longId = longId;
+            }
+          }
+        }
+        if (orphansToDrop.size > 0) {
+          notes = notes.filter(n => !orphansToDrop.has(n));
+        }
+
         // Auto-insert LongMid nodes at unitDiv steps between start.beat and currentBeat
-        const step = 1 / unitDiv;
         let midIndex = 0;
-        for (let b = startNode.beat + step; b < currentBeat - 1e-4; b += step) {
-          const qb = quantizeBeat(b, unitDiv);
+        for (let k = 1; ; k++) {
+          const rawB = startNode.beat + k / unitDiv;
+          if (rawB >= currentBeat - 1e-4) break;
+          const qb = quantizeBeat(rawB, unitDiv);
+          if (qb <= startNode.beat + 1e-4 || qb >= currentBeat - 1e-4) continue;
           const alreadyHasMid = notes.some(
             n => n.longId === longId && n.type === 3 && Math.abs(n.beat - qb) < 1e-3
           );
@@ -523,13 +560,39 @@
   }
 
   function findTargetLongId(hand, beat) {
-    if (activeLongByHand[hand] > 0) return activeLongByHand[hand];
-    const open = findOpenLongStart(hand, beat + 100);
+    // 1. Existing long group of this hand whose [minBeat, maxBeat] strictly contains beat
+    const boundsById = new Map();
+    for (const n of notes) {
+      if (n.hand === hand && n.longId > 0) {
+        const entry = boundsById.get(n.longId);
+        if (!entry) {
+          boundsById.set(n.longId, { minBeat: n.beat, maxBeat: n.beat });
+        } else {
+          if (n.beat < entry.minBeat) entry.minBeat = n.beat;
+          if (n.beat > entry.maxBeat) entry.maxBeat = n.beat;
+        }
+      }
+    }
+    let bestSpanId = 0;
+    let bestSpanStart = -Infinity;
+    for (const [id, b] of boundsById.entries()) {
+      if (b.minBeat < beat - 1e-4 && beat < b.maxBeat - 1e-4 && b.minBeat > bestSpanStart) {
+        bestSpanStart = b.minBeat;
+        bestSpanId = id;
+      }
+    }
+    if (bestSpanId > 0) return bestSpanId;
+
+    // 2. Latest open LongStart of this hand before beat
+    const open = findOpenLongStart(hand, beat);
     if (open) return open.longId;
-    const recent = notes
-      .filter(n => n.hand === hand && n.longId > 0)
-      .sort((a, b) => Math.abs(a.beat - beat) - Math.abs(b.beat - beat));
-    return recent.length > 0 ? recent[0].longId : 0;
+
+    // 3. activeLongByHand if > 0 and still present in notes
+    const activeId = activeLongByHand[hand];
+    if (activeId > 0 && notes.some(n => n.hand === hand && n.longId === activeId)) {
+      return activeId;
+    }
+    return 0;
   }
 
   function deleteNote(note) {
@@ -573,6 +636,27 @@
     };
   }
 
+  function createInitialStartNote() {
+    const u = gridToUnity(0, 0);
+    return {
+      type: 0,
+      hand: 0,
+      longId: 0,
+      beat: 0,
+      time: beatToSec(0),
+      endTime: beatToSec(0),
+      gx: 0,
+      gy: 0,
+      x: u.x,
+      y: u.y,
+      midX: u.x,
+      midY: u.y,
+      endX: u.x,
+      endY: u.y,
+      order: 1
+    };
+  }
+
   function loadChartPayload(data) {
     notes = (data.notes || []).map((n, idx) => {
       const b = typeof n.beat === "number" ? n.beat : secToBeat(n.time || BEAT_OFFSET);
@@ -597,6 +681,9 @@
         order: idx + 1
       };
     });
+    if (notes.length === 0) {
+      notes.push(createInitialStartNote());
+    }
     undoStack = [];
     activeLongByHand = [0, 0];
     recalcCounters();
@@ -1136,7 +1223,7 @@
   document.getElementById("clearBtn").addEventListener("click", () => {
     if (!confirm(`創作${currentSlot} を全消去しますか？`)) return;
     pushUndo();
-    notes = [];
+    notes = [createInitialStartNote()];
     activeLongByHand = [0, 0];
     recalcCounters();
     renderAll();
